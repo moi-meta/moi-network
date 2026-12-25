@@ -1,0 +1,12 @@
+(library (moi-network interfaces)
+  (export addresses)
+  (import (chezscheme))
+  (define query (foreign-procedure "moi_network_interfaces" (u8*) int))
+  (define (addresses)
+    (define data (make-bytevector 1024))
+    (define (ip offset)
+      (apply format "~a.~a.~a.~a"
+        (map (lambda (i) (bytevector-u8-ref data (+ offset i))) '(0 1 2 3))))
+    (let ([n (query data)])
+      (if (< n 0) (vector 'socket-error 'interfaces (- n))
+          (map (lambda (i) (vector (ip (* i 8)) (ip (+ (* i 8) 4)))) (iota n))))))

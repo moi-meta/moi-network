@@ -1,0 +1,289 @@
+{
+  "schema": 2,
+  "libraries": {
+    "moi-network/udp": {
+      "open!": {
+        "summary": "Open an IPv4 nonblocking UDP socket. Use port zero for a free port. Address reuse defaults to false.",
+        "returns": "A socket or a socket-error vector.",
+        "example": "(@ 0)",
+        "parameters": {
+          "port": {
+            "type": "integer",
+            "description": "UDP port up to 65535."
+          },
+          "shared?": {
+            "type": "boolean",
+            "description": "Allow sharing a listening port when supported."
+          }
+        },
+        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.1.0"
+      },
+      "close!": {
+        "summary": "Close the handle immediately. Repeated closure is safe.",
+        "returns": "True if the socket was open.",
+        "example": "(@ socket)",
+        "parameters": {
+          "socket": {
+            "type": "socket",
+            "description": "An open handle from open!."
+          }
+        },
+        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.1.0"
+      },
+      "port": {
+        "summary": "Read the bound local port after opening.",
+        "returns": "An integer or a socket-error vector.",
+        "example": "(@ socket)",
+        "parameters": {
+          "socket": {
+            "type": "socket",
+            "description": "An open handle from open!."
+          }
+        },
+        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.1.0"
+      },
+      "send!": {
+        "summary": "Send up to 65,507 bytes to an explicit IPv4 endpoint. Delivery is not guaranteed.",
+        "returns": "Bytes sent or a socket-error vector.",
+        "example": "(@ socket host port data)",
+        "parameters": {
+          "socket": {
+            "type": "socket",
+            "description": "An open handle from open!."
+          },
+          "host": {
+            "type": "string",
+            "description": "Numeric IPv4 destination."
+          },
+          "port": {
+            "type": "integer",
+            "description": "UDP port up to 65535."
+          },
+          "data": {
+            "type": "bytevector",
+            "description": "One datagram."
+          }
+        },
+        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.1.0"
+      },
+      "send-text!": {
+        "summary": "Encode text as UTF-8 and send one UDP packet.",
+        "returns": "Bytes sent or a socket-error vector.",
+        "example": "(@ socket host port message)",
+        "parameters": {
+          "socket": {
+            "type": "socket",
+            "description": "An open handle from open!."
+          },
+          "host": {
+            "type": "string",
+            "description": "Numeric IPv4 destination."
+          },
+          "port": {
+            "type": "integer",
+            "description": "UDP port up to 65535."
+          },
+          "message": {
+            "type": "string",
+            "description": "Text to encode."
+          }
+        },
+        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.1.0"
+      },
+      "receive!": {
+        "summary": "Read one datagram without blocking. The sender and bytes belong to that packet.",
+        "returns": "A vector of IPv4 address, port and bytes, #f if empty or a socket-error vector.",
+        "example": "(@ socket)",
+        "parameters": {
+          "socket": {
+            "type": "socket",
+            "description": "An open handle from open!."
+          }
+        },
+        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.1.0"
+      },
+      "text": {
+        "summary": "Decode the payload of a successful receive as UTF-8.",
+        "returns": "A string.",
+        "example": "(@ packet)",
+        "parameters": {
+          "packet": {
+            "type": "vector",
+            "description": "A successful receive result."
+          }
+        },
+        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.1.0"
+      },
+      "broadcast!": {
+        "summary": "Allow or disable IPv4 broadcast sends on this handle.",
+        "returns": "One on success or a socket-error vector.",
+        "example": "(@ socket #t)",
+        "parameters": {
+          "socket": {
+            "type": "socket",
+            "description": "An open handle from open!."
+          },
+          "enabled?": {
+            "type": "boolean",
+            "description": "Whether broadcast is enabled."
+          }
+        },
+        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.1.0"
+      },
+      "join!": {
+        "summary": "Join an IPv4 multicast group on the default interface.",
+        "returns": "One on success or a socket-error vector.",
+        "example": "(@ socket \"239.1.2.3\")",
+        "parameters": {
+          "socket": {
+            "type": "socket",
+            "description": "An open handle from open!."
+          },
+          "group": {
+            "type": "string",
+            "description": "Multicast address."
+          }
+        },
+        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.1.0"
+      },
+      "leave!": {
+        "summary": "Leave a multicast group without closing the socket.",
+        "returns": "One on success or a socket-error vector.",
+        "example": "(@ socket \"239.1.2.3\")",
+        "parameters": {
+          "socket": {
+            "type": "socket",
+            "description": "An open handle from open!."
+          },
+          "group": {
+            "type": "string",
+            "description": "Multicast address."
+          }
+        },
+        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.1.0"
+      },
+      "socket-error?": {
+        "summary": "Check for a socket failure before reading a result. The vector carries operation and platform code.",
+        "returns": "A boolean.",
+        "example": "(@ value)",
+        "parameters": {
+          "value": {
+            "type": "value",
+            "description": "A possible error result."
+          }
+        },
+        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.1.0"
+      }
+    },
+    "moi-network/interfaces": {
+      "addresses": {
+        "summary": "List up IPv4 interfaces for manual join, including loopback. Up to 128 entries.",
+        "returns": "A list of address and netmask vectors or a socket-error vector.",
+        "example": "(@)",
+        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.1.0"
+      }
+    },
+    "moi-network/discovery": {
+      "advertise!": {
+        "summary": "Listen for matching service queries and advertise an application port. Call poll! to answer.",
+        "returns": "An independent session or a socket-error vector.",
+        "example": "(@ \"chat\" 40500 40501 0 10)",
+        "parameters": {
+          "name": {
+            "type": "string",
+            "description": "Application service name up to 64 characters."
+          },
+          "port": {
+            "type": "integer",
+            "description": "UDP port up to 65535."
+          },
+          "offered": {
+            "type": "integer",
+            "description": "Application port announced in replies."
+          },
+          "now": {
+            "type": "real",
+            "description": "Current monotonic seconds."
+          },
+          "timeout": {
+            "type": "real",
+            "description": "Positive lifetime in seconds."
+          }
+        },
+        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.1.0"
+      },
+      "search!": {
+        "summary": "Look up a service using numeric unicast or broadcast. Retry on polls at half-second intervals.",
+        "returns": "An independent session or a socket-error vector.",
+        "example": "(@ \"chat\" \"255.255.255.255\" 40500 0 3)",
+        "parameters": {
+          "name": {
+            "type": "string",
+            "description": "Application service name up to 64 characters."
+          },
+          "destination": {
+            "type": "string",
+            "description": "IPv4 broadcast or unicast address."
+          },
+          "port": {
+            "type": "integer",
+            "description": "UDP port up to 65535."
+          },
+          "now": {
+            "type": "real",
+            "description": "Current monotonic seconds."
+          },
+          "timeout": {
+            "type": "real",
+            "description": "Positive lifetime in seconds."
+          }
+        },
+        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.1.0"
+      },
+      "poll!": {
+        "summary": "Process at most one datagram and close on timeout. Call regularly until done.",
+        "returns": "An address and port vector, #f, cancelled, timeout or a socket-error vector.",
+        "example": "(@ s now)",
+        "parameters": {
+          "s": {
+            "type": "session",
+            "description": "Active search or advertisement."
+          },
+          "now": {
+            "type": "real",
+            "description": "Current monotonic seconds."
+          }
+        },
+        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.1.0"
+      },
+      "cancel!": {
+        "summary": "Stop the session and release its socket immediately. Safe after timeout.",
+        "returns": "The terminal symbol cancelled or timeout.",
+        "example": "(@ s)",
+        "parameters": {
+          "s": {
+            "type": "session",
+            "description": "Active search or advertisement."
+          }
+        },
+        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.1.0"
+      }
+    }
+  }
+}

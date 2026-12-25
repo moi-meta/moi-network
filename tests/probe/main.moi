@@ -1,0 +1,47 @@
+(import
+  moi
+  (open moi/test)
+  moi-network/udp
+  moi-network/interfaces
+  moi-network/discovery)
+
+(defn poll [read]
+  (let retry [n 10000]
+    (or (read) (and (> n 0) (retry (- n 1))))))
+
+(test "Two senders retain independent reply addresses"
+  (def server (udp/open! 0))
+  (def a (udp/open! 0))
+  (def b (udp/open! 0))
+  (defn receive [socket] (poll (fn [] (udp/receive! socket))))
+  (expect (pair? (interfaces/addresses)))
+  (expect (udp/send-text! a "127.0.0.1" (udp/port server) "one") => 3)
+  (expect (udp/send-text! b "127.0.0.1" (udp/port server) "two") => 3)
+  (let* [first (receive server) second (receive server)]
+    (expect (udp/text second) => "two")
+    (udp/send! server (vector-ref first 0) (vector-ref first 1) (vector-ref first 2))
+    (expect (udp/text (receive a)) => "one")
+    (expect (udp/receive! b) => #f))
+  (expect (udp/socket-error? (udp/join! server "127.0.0.1")))
+  (expect-raises error? (udp/send! a "127.0.0.1" 42 (make-bytevector 65508)))
+  (for-each udp/close! (list a b server))
+  (expect (udp/socket-error? (udp/receive! a))))
+
+(test "Two discovery hosts, filtered replies, independent deadlines and cancellation"
+  (def a (discovery/advertise! "chat" 45261 1234 0 10))
+  (def b (discovery/advertise! "chat" 45262 5678 0 10))
+  (def find-a (discovery/search! "chat" "127.0.0.1" 45261 0 5))
+  (def find-b (discovery/search! "chat" "127.0.0.1" 45262 0 5))
+  (def other (discovery/search! "other" "127.0.0.1" 45262 0 1))
+  (defn look [host client]
+    (poll (fn [] (discovery/poll! host 0) (discovery/poll! client 0))))
+  (discovery/poll! other 0)
+  (expect (vector-ref (look a find-a) 1) => 1234)
+  (expect (discovery/cancel! find-a) => :cancelled)
+  (expect (vector-ref (look b find-b) 1) => 5678)
+  (expect (discovery/poll! other .1) => #f)
+  (expect (discovery/poll! other 1) => :timeout)
+  (for-each discovery/cancel! (list a b find-b)))
+
+(moi/log-line "PASS package probe")
+(moi/run 0 (fn [model event] model) (fn [model] (moi/clear #x202629)))
