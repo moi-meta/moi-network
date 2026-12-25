@@ -284,6 +284,29 @@
         "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
         "since": "0.1.0"
       }
+    },
+    "moi-network/multicast": {
+      "listen": {
+        "summary": "Enable with moi add moi-network --features multicast. Hold a Wi-Fi multicast lease while this Android owner is mounted, active and in the foreground. Stop on timeout or cancellation.",
+        "returns": "The same owner with a keyed service while active. Receive held, released or unavailable as native-service messages.",
+        "example": "(@ :lan searching? page)",
+        "parameters": {
+          "key": {
+            "type": "key",
+            "description": "Unique session identity."
+          },
+          "active?": {
+            "type": "boolean",
+            "description": "Set false on cancellation or timeout."
+          },
+          "owner": {
+            "type": "element",
+            "description": "The current scene or control."
+          }
+        },
+        "platforms": "Android ARM64 and x86-64. Returns the owner unchanged on desktop.",
+        "since": "0.2.0"
+      }
     }
   }
 }

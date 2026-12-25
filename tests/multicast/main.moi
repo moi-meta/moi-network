@@ -1,0 +1,12 @@
+(import
+  moi
+  moi/view
+  moi-network/multicast)
+
+(defevent update [model event]
+  (on :native-service [:lan result data]
+    => (begin (moi/log-line (string-append "PASS package probe " result)) model))
+  (else => model))
+
+(view/run #t update
+  (fn [enabled?] (multicast/listen :lan enabled? (view/label :title "Receiving"))))

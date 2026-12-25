@@ -1,10 +1,10 @@
 {
   "name": "moi-network",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "native": {
     "abi": 2,
     "sdk": {
-      "min": "2.3.0",
+      "min": "2.4.0",
       "before": "3.0.0"
     },
     "targets": {
@@ -23,6 +23,37 @@
       "permissions": [
         "android.permission.INTERNET"
       ]
+    }
+  },
+  "features": {
+    "multicast": {
+      "description": "Receive Wi-Fi multicast on Android with a lifecycle-managed lock. Adds ACCESS_WIFI_STATE and CHANGE_WIFI_MULTICAST_STATE.",
+      "libraries": [
+        "moi-network/multicast"
+      ],
+      "native": {
+        "targets": {
+          "android-arm64-v8a": {
+            "sources": [
+              "android/java/org/moi/network/MulticastLease.java"
+            ]
+          },
+          "android-x86_64": {
+            "sources": [
+              "android/java/org/moi/network/MulticastLease.java"
+            ]
+          }
+        },
+        "android": {
+          "permissions": [
+            "android.permission.CHANGE_WIFI_MULTICAST_STATE",
+            "android.permission.ACCESS_WIFI_STATE"
+          ],
+          "views": {
+            "moi-network-multicast": "org.moi.network.MulticastLease"
+          }
+        }
+      }
     }
   }
 }

@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: moi-meta/moi
-          ref: 964348cad411519345f491676706dce7fd1e087a # moi 2.3.0 API
+          ref: 8ff4244fbe118d737659736e76f9a5801653aae0 # moi 2.4.0 package features
           path: sdk
           persist-credentials: false
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -60,7 +60,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: moi-meta/moi
-          ref: 964348cad411519345f491676706dce7fd1e087a
+          ref: 8ff4244fbe118d737659736e76f9a5801653aae0
           path: sdk
           persist-credentials: false
       - name: Install desktop dependencies
