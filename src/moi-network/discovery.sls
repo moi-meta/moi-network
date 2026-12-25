@@ -12,7 +12,9 @@
                  (real? now) (finite? now) (real? timeout) (finite? timeout) (> timeout 0))
       (error 'discovery "expected a service, valid ports, seconds and positive timeout"))
     (let* ([q (string->utf8 (string-append "moi/1?" name))]
-           [a (make-bytevector (+ 2 (bytevector-length q)))]
+           ;; Search compares the reply after clearing its port. Chez leaves
+           ;; unspecified bytes in an unfilled bytevector.
+           [a (make-bytevector (+ 2 (bytevector-length q)) 0)]
            [socket (udp:open! (if offered port 0) (and offered #t))])
       (bytevector-copy! q 0 a 0 (bytevector-length q))
       (bytevector-u8-set! a 5 33)
