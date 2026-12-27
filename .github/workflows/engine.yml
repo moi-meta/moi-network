@@ -1,0 +1,71 @@
+name: Build TLS transports
+on:
+  push:
+    branches: [main]
+    paths: ['engine/**', '.github/workflows/engine.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {target: windows-x64, os: windows-2022, triple: x86_64-pc-windows-msvc, lib: moi_tls.dll}
+          - {target: linux-x64, os: ubuntu-22.04, triple: x86_64-unknown-linux-gnu, lib: libmoi_tls.so}
+          - {target: macos-arm64, os: macos-15, triple: aarch64-apple-darwin, lib: libmoi_tls.dylib}
+          - {target: macos-x64, os: macos-15-intel, triple: x86_64-apple-darwin, lib: libmoi_tls.dylib}
+          - {target: android-arm64-v8a, os: ubuntu-24.04, triple: aarch64-linux-android, lib: libmoi_tls.so}
+          - {target: android-x86_64, os: ubuntu-24.04, triple: x86_64-linux-android, lib: libmoi_tls.so}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+        working-directory: engine
+    env:
+      TRIPLE: ${{ matrix.triple }}
+      RUSTUP_TOOLCHAIN: '1.100.1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cargo/registry
+            engine/target
+          key: tls-1.100.1-${{ matrix.target }}-${{ hashFiles('engine/Cargo.lock', '.github/workflows/engine.yml') }}
+      - name: Configure pinned Rust and Android targets
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TRIPLE"
+          if [[ "$TRIPLE" == *android ]]; then
+            bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+            echo "CC=$bin/${TRIPLE}26-clang" >> "$GITHUB_ENV"
+            echo "AR=$bin/llvm-ar" >> "$GITHUB_ENV"
+            echo "RUSTFLAGS=-C linker=$bin/${TRIPLE}26-clang -C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-soname,libmoi_tls.so" >> "$GITHUB_ENV"
+          fi
+      - name: Build transport and collect notices
+        run: |
+          cargo build --locked --release --target "$TRIPLE"
+          cmake -DTARGET="$TRIPLE" -P notices.cmake
+          cp "target/$TRIPLE/release/${{ matrix.lib }}" pack/
+      - name: Run loopback certificate and timing tests
+        if: "!startsWith(matrix.target, 'android-')"
+        run: cargo test --locked --release --target "$TRIPLE" -- --nocapture
+      - name: Build standalone Android tests
+        if: startsWith(matrix.target, 'android-')
+        run: |
+          cargo test --locked --release --target "$TRIPLE" --no-run --message-format=json > tests.json
+          cp "$(jq -r 'select(.profile.test == true and .executable != null) | .executable' tests.json)" tls-tests
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: startsWith(matrix.target, 'android-')
+        with:
+          name: tests-${{ matrix.target }}
+          path: engine/tls-tests
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ matrix.target }}
+          path: engine/pack/*
+          if-no-files-found: error
