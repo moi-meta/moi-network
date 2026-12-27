@@ -1,4 +1,5 @@
 (import (chezscheme) (moi test) (prefix (moi private workers) workers/)
+        (prefix (moi-network tls) tls/) (prefix (moi-network stream) stream/)
         (prefix (moi-network tcp) tcp/) (prefix (moi-network cost) cost/))
 (test "constructing an effect never opens a socket or queries the system"
   (expect (procedure? (cost/perform 'network-cost)))
@@ -25,6 +26,19 @@
               (expect-raises error? (tcp/perform 'key "::1" 1 void timeout))
               (expect-raises error? (tcp/perform 'key "::1" 1 void 1 timeout)))
             '(#f 0 -1 +nan.0 +inf.0 86401)))
+
+(test "TLS is a lazy effect with validated ALPN and no implicit transport switch"
+  (expect (procedure? (tls/perform 'secure "example.org" 443 void)))
+  (expect (procedure? (tls/perform 'secure "localhost" 443 void '("h2" "http/1.1") 7 3 'ipv6)))
+  (expect (procedure? (tls/resolve 'name "::1")))
+  (for-each (lambda (p)
+              (expect-raises error? (tls/perform 'secure "localhost" 443 void p)))
+            (list 'http "http" '(5) '("") '("ascii space") '("h2" "h2") '("é")
+                  '("x\ny") (list (make-string 256 #\a)) (map number->string (iota 17))))
+  (expect-raises error? (tls/perform 'key "https://example.org" 443 void))
+  (expect-raises error? (tls/perform 'key "example.org" 443 void '() 1 0))
+  (expect-raises error? (stream/perform 'key 'tcp "localhost" 80 void '("h2") 2 1 'auto))
+  (expect-raises error? (stream/perform 'key 'other "localhost" 80 void '() 2 1 'auto)))
 
 (test "TCP shares bounded admission, keyed replacement and queued timeouts"
   (workers/with-workers

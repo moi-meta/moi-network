@@ -1,19 +1,54 @@
 # moi-network
 
-UDP, LAN discovery and optional TCP clients with hostname resolution, network cost and Android multicast for moi 2.4.0 through 2.x. Supports Windows x64, Linux x64, macOS arm64 and x64, Android arm64 and x86-64.
+UDP, LAN discovery and optional TCP and authenticated TLS clients with hostname resolution, network cost and Android multicast for moi 2.4.0 through 2.x. Supports Windows x64, Linux x64, macOS arm64 and x64, Android arm64 and x86-64.
 
 | What you need | Install |
 | --- | --- |
-| UDP, interfaces and discovery | `moi add moi-network@0.4.0` |
-| DNS and TCP clients | `moi add moi-network@0.4.0 --features tcp` |
-| Network cost and stream client | `moi add moi-network@0.4.0 --features cost,tcp` |
-| All features | `moi add moi-network@0.4.0 --features cost,multicast,tcp` |
+| UDP, interfaces and discovery | `moi add moi-network@0.5.0` |
+| DNS and TCP clients | `moi add moi-network@0.5.0 --features tcp` |
+| Network cost and stream client | `moi add moi-network@0.5.0 --features cost,tcp` |
+| Authenticated TLS clients | `moi add moi-network@0.5.0 --features tls` |
+| All features | `moi add moi-network@0.5.0 --features cost,multicast,tcp,tls` |
 
-For an existing project use `moi update` with the full selection. Features are independent. Omit unused imports. Both editors and `moi api` use the project's selection. Browse the [versioned API reference](https://moi-meta.github.io/moi-registry/?package=moi-network%400.4.0).
+For an existing project use `moi update` with the full selection. Features are independent. Omit unused imports. Both editors and `moi api` use the project's selection. Browse the [versioned API reference](https://moi-meta.github.io/moi-registry/?package=moi-network%400.5.0).
+
+## Authenticated TLS clients
+
+Install with `--features tls`. Use the **original hostname** for DNS, SNI and certificate verification. A numeric address requires a matching IP identity. The callback runs on a worker only after the handshake succeeds.
+
+```scheme
+(import
+  moi
+  moi-network/tls)
+
+(defn connection-info [client report cancelled?]
+  (list (tls/version client) (tls/alpn client)))
+
+(defevent update [state event]
+  (on :connect []
+    => (moi/with-effects "Connecting"
+         (tls/perform :service "example.org" 443 connection-info '("http/1.1") 15 10 :auto)))
+  (on :worker [:service :done info] => (format "Verified ~a" info))
+  (on :worker [:service :failed reason]
+    => (if (tls/failure? reason) (symbol->string (tls/failure-kind reason)) "Callback failed"))
+  (on :worker [:service :timeout _] => "Timed out")
+  (else => state))
+```
+
+- Omit the final four arguments for no ALPN, a 30 s session, a 10 s connection budget and `:auto`. DNS, connection attempts and the handshake share the connection budget. A nonempty ALPN list requires negotiation of one offered name. Supply up to 16 distinct visible ASCII strings of 1–255 characters. The version is `tls1.3` or `tls1.2`. ALPN returns a string or `#f`.
+- Use `tls/write-all!`, `tls/read!`, `tls/close!` and cancellation as in the TCP example below. A successful write means local acceptance. Reads return EOF on a clean TLS close. Treat truncation or socket failure as an incomplete exchange. The application owns framing. Use the SDK HTTP client for ordinary web requests.
+- A certificate, protocol or ALPN failure ends the attempt. There is no plaintext retry or verification bypass. Replacing or cancelling the key suppresses late replies. Up to four handshakes run concurrently. A slow OS trust check may finish after cancellation and its result is discarded.
+- For code shared between transports, import `moi-network/stream` and use `stream/read!` and `stream/write-all!`. `stream/perform` takes the explicit transport `:tls` or `:tcp` after the key. It reports `unavailable` for a disabled transport before opening a socket. Enable both features only when both are needed.
+
+### Runtime and trust
+
+The optional [Rust engine](engine/) uses rustls and ring, with TLS 1.3 preferred and TLS 1.2 available. Separate system TLS implementations would save bundled space and receive OS protocol updates, but require maintaining four different handshake, I/O and error paths. A single pinned engine gives consistent ALPN, cancellation and truncation behavior. Package maintainers must rebuild it for upstream security fixes. The manifest pins a SHA-256 verified runtime per target. Application builds need neither Rust nor moi-crypto. Leaving out `tls` omits this runtime and Android bridge.
+
+Desktop verification uses [rustls-platform-verifier](https://github.com/rustls/rustls-platform-verifier) with system trust. Android checks the chain and hostname with the platform trust manager's accepted issuers and applies Android's host-aware trust check. Private trust configuration, client certificates, early data and session reuse are outside this release.
 
 ## TCP clients
 
-Try the [local echo example](example/main.moi) by copying it over a new project's `main.moi` and adding `--features cost,tcp`. Run a TCP echo service on the same device at 127.0.0.1 port 9000. The cost and resolve buttons work without a server. There is no public server dependency.
+Try the [local echo example](example/main.moi) by copying it over a new project's `main.moi` and adding `--features cost,tcp,tls`. Run a TCP echo service on the same device at 127.0.0.1 port 9000. The cost and resolve buttons work without a server. Only **Check TLS** contacts example.org.
 
 ```scheme
 (import
@@ -119,8 +154,10 @@ Run `moi add moi-network --features multicast` or `moi update moi-network --feat
 
 Use a unique key per receiver. Stop on timeout or cancellation. The lock releases on pause or disposal and reacquires on resume while active. Expect `held`, `released` or `unavailable` native-service events. On desktop the owner passes through unchanged. A network may still filter packets, so keep a manual address option. See the [Android lifecycle probe](tests/multicast/main.moi).
 
-Moving from the separate 0.1.0 package? Remove `moi-multicast` with `moi remove moi-multicast`, enable the feature above, and change the import to `moi-network/multicast`. Keep calls to `multicast/listen`. To turn it off, remove the import and calls and run `moi update moi-network@0.4.0 --no-features`.
+Moving from the separate 0.1.0 package? Remove `moi-multicast` with `moi remove moi-multicast`, enable the feature above, and change the import to `moi-network/multicast`. Keep calls to `multicast/listen`. To turn it off, remove the import and calls and run `moi update moi-network@0.5.0 --no-features`.
 
 ## Release checks
 
 From the moi SDK checkout run `moi test --suite network-client --source ../moi-network` for the desktop host, or add `--target x86_64 --serial SERIAL` for a test emulator. The private peer binds only to loopback. It verifies the byte sequence before acknowledging, stalls to force a partial write and tests EOF, cancellation, timeouts, ownership and refusal. The benchmark includes scheduling, connect, transfer, acknowledgement, EOF and cleanup. It logs five 1 MiB samples after one warmup. The `network-features` suite checks Android packaging with all features, each one alone and none. Neither fixture ships in the library.
+
+Run `moi test --suite network-tls --source ../moi-network` for stalled, cancelled and plaintext peers. Set `MOI_NETWORK_LIVE=1` to also negotiate HTTP/1.1 with example.org and exchange encrypted bytes. The manual release workflow includes this live check. Run `cargo test --locked --release --manifest-path engine/Cargo.toml -- --nocapture` in the package checkout for loopback certificate, identity, ALPN, closure and version tests. The benchmark reports five full handshake times per protocol after warmup. Its private test authority exists only in the test process.

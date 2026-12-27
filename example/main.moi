@@ -4,6 +4,7 @@
   moi/ui
   moi/view
   moi-network/tcp
+  moi-network/tls
   moi-network/cost)
 
 ;; A local echo server on port 9000 should send back exactly the bytes it reads.
@@ -22,6 +23,9 @@
               (error 'echo "Wrong echo")))
           (loop (+ offset (bytevector-length part))))))))
 
+(defn check-secure [client report cancelled?]
+  (format "Verified example.org · ~a · ~a" (tls/version client) (tls/alpn client)))
+
 (defevent update [status event]
   ;; Reusing one worker key replaces any earlier request from this screen.
   (on :check []
@@ -30,6 +34,9 @@
     => (moi/with-effects "Resolving…" (tcp/resolve :network "localhost" :auto 3)))
   (on :echo []
     => (moi/with-effects "Connecting…" (tcp/perform :network "localhost" 9000 check-echo 5 2 :auto)))
+  (on :secure []
+    => (moi/with-effects "Checking example.org…"
+         (tls/perform :network "example.org" 443 check-secure '("http/1.1") 15 10 :auto)))
   (on :cancel []
     => (moi/with-effects "Cancelled" (async/cancel :network)))
   (on :worker [:network :progress message] => message)
@@ -54,6 +61,7 @@
       (ui/button "Check cost" (on-click '(check)))
       (ui/button "Resolve localhost" (on-click '(resolve)))
       (ui/button "Test local echo" (on-click '(echo)))
+      (ui/button "Check TLS" (on-click '(secure)))
       (ui/button "Cancel" (on-click '(cancel)))
       (ui/spacer))
     (padding :xl)))

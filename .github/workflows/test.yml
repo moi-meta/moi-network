@@ -1,8 +1,5 @@
 name: Release probe
 on:
-  push:
-    branches: [main]
-    paths: ['src/**', 'native/**', 'assets/**', 'tests/**', '!tests/check.ss', 'moi-package.json']
   workflow_dispatch:
     inputs:
       runner:
@@ -10,18 +7,19 @@ on:
         type: choice
         options: [all, ubuntu-24.04, macos-15, macos-15-intel, macos-26]
         default: all
+      candidate:
+        description: Verify an unpublished runtime pinned in the manifest
+        type: boolean
+        default: false
 
 permissions:
   contents: read
   actions: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
-
 jobs:
   desktop:
-    uses: moi-meta/moi/.github/workflows/package-desktop.yml@bba55389b8042fcd04b20d21bb72e73b39adb944
+    uses: moi-meta/moi/.github/workflows/package-desktop.yml@bb5f25d9f2d829e10ffd1a8a0cd06cfe93991f46
     with:
-      sdk: 0bf86a084376fb7ff81d5c2fc9545d8e18e8b818
-      runners: ${{ github.event_name == 'push' && '["ubuntu-24.04"]' || inputs.runner == 'all' && '["ubuntu-24.04","macos-15","macos-15-intel"]' || format('["{0}"]', inputs.runner) }}
+      sdk: bb5f25d9f2d829e10ffd1a8a0cd06cfe93991f46
+      runners: ${{ inputs.runner == 'all' && '["ubuntu-24.04","macos-15","macos-15-intel"]' || format('["{0}"]', inputs.runner) }}
+      candidate: ${{ inputs.candidate }}

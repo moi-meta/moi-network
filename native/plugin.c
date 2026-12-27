@@ -146,9 +146,25 @@ static int interfaces(unsigned char *out) {
 #endif
     return count;
 }
-#if __has_include("moi_tcp_client.h")
+#if __has_include("moi_plain.h")
+#include "moi_plain.h"
+#endif
+#if __has_include("moi_tls.h")
+#include "moi_tls.h"
+#endif
+#if defined(MOI_NETWORK_PLAIN) || __has_include("moi_tls.h")
 #include "moi_tcp_client.h"
 #endif
+static int stream_enabled(int mode) {
+#ifdef MOI_NETWORK_PLAIN
+    if (mode == 1) return 1;
+#endif
+#if __has_include("moi_tls.h")
+    if (mode == 2) return tls_ready;
+#endif
+    (void)mode;
+    return 0;
+}
 #if __has_include("moi_connection_cost.h")
 #include "moi_connection_cost.h"
 #endif
@@ -164,7 +180,17 @@ static void start(SDL_Window *window) {
 #define BIND(name) moi_plugin_bind("moi_network_" #name, (void *)name)
     BIND(open_udp); BIND(close_udp); BIND(local_port); BIND(configure);
     BIND(send_udp); BIND(receive_udp); BIND(interfaces);
-#if __has_include("moi_tcp_client.h")
+    BIND(stream_enabled);
+#if __has_include("moi_tls.h")
+    tls_ready = tls_load();
+    if (tls_ready) {
+        moi_plugin_bind("moi_network_tls_start", (void *)moi_tls_start);
+        moi_plugin_bind("moi_network_tls_poll", (void *)moi_tls_poll);
+        moi_plugin_bind("moi_network_tls_free", (void *)moi_tls_free);
+        BIND(tls_transfer);
+    }
+#endif
+#if defined(MOI_NETWORK_PLAIN) || __has_include("moi_tls.h")
     BIND(tcp_begin); BIND(tcp_advance); BIND(tcp_address); BIND(tcp_dial_error);
     BIND(tcp_take); BIND(tcp_dispose);
     BIND(tcp_wait); BIND(tcp_read); BIND(tcp_write); BIND(tcp_close);

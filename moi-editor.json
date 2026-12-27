@@ -506,6 +506,438 @@
         "platforms": "Enable with --features cost. Android ConnectivityManager, Windows Network List Manager and Linux NetworkManager. macOS reports unknown.",
         "since": "0.3.0"
       }
+    },
+    "moi-network/tls": {
+      "perform": {
+        "summary": "Open an authenticated TLS 1.3 or 1.2 stream. Verify the original hostname or IP against platform trust. No plaintext fallback. Cancel by key with async/cancel.",
+        "returns": "An effect delivering (worker key done value), failed with a condition, timeout or coalesced progress. Cancellation drops pending delivery.",
+        "example": "(@ :hello \"example.org\" 443 (fn [client report cancelled?] (tls/version client)) '(\"http/1.1\") 15 8 :auto)",
+        "parameters": {
+          "key": {
+            "type": "key",
+            "description": "Worker identity. Reuse replaces pending work and suppresses stale results."
+          },
+          "host": {
+            "type": "string",
+            "description": "ASCII hostname, numeric IPv4 or bare IPv6 literal. Use ASCII A-labels for international names. No URL, port, brackets or zone suffix."
+          },
+          "port": {
+            "type": "integer",
+            "description": "Remote port from 1 through 65535."
+          },
+          "work": {
+            "type": "procedure",
+            "description": "Receives client, report and cancelled? on a worker. Return the final value. Progress reports coalesce."
+          },
+          "seconds": {
+            "type": "number",
+            "description": "Positive seconds, up to 86400. Defaults to 10 for one read or complete write, 30 for a session including queue time."
+          },
+          "connect-seconds": {
+            "type": "number",
+            "description": "One deadline for DNS, connection attempts and TLS handshake. Defaults to 10 seconds within the session deadline."
+          },
+          "family": {
+            "type": "symbol",
+            "description": "Choose :auto (default), :ipv4 or :ipv6. Automatic mode tries both families and prefers IPv6 when answers arrive together."
+          },
+          "protocols": {
+            "type": "list",
+            "description": "Optional ordered list of up to 16 distinct ALPN names of 1–255 visible ASCII characters. Empty by default. A nonempty offer requires an exact match."
+          }
+        },
+        "platforms": "Enable with --features tls. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.5.0"
+      },
+      "read!": {
+        "summary": "Read authenticated bytes from this worker’s stream. Only a verified close notification is EOF. Treat abrupt transport EOF as a truncation failure.",
+        "returns": "A bytevector, or the EOF object after the peer stops sending. Check with eof-object?.",
+        "example": "(@ client 4096 2)",
+        "parameters": {
+          "client": {
+            "type": "client",
+            "description": "Open connection owned by the current TCP callback worker."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum byte count for this read, 1 through 1048576."
+          },
+          "seconds": {
+            "type": "number",
+            "description": "Positive seconds, up to 86400. Defaults to 10 for one read or complete write, 30 for a session including queue time."
+          }
+        },
+        "platforms": "Enable with --features tls. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.5.0"
+      },
+      "write-all!": {
+        "summary": "Encrypt the bytes and flush all records to the local socket under one deadline. A successful flush cannot confirm peer processing.",
+        "returns": "Number of bytes accepted locally. Peer receipt and processing require an application acknowledgement.",
+        "example": "(@ client (string->utf8 \"hello\") 2)",
+        "parameters": {
+          "client": {
+            "type": "client",
+            "description": "Open connection owned by the current TCP callback worker."
+          },
+          "bytes": {
+            "type": "bytevector",
+            "description": "Zero through 16 MiB. Keep the bytes unchanged until the call returns."
+          },
+          "seconds": {
+            "type": "number",
+            "description": "Positive seconds, up to 86400. Defaults to 10 for one read or complete write, 30 for a session including queue time."
+          }
+        },
+        "platforms": "Enable with --features tls. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.5.0"
+      },
+      "close!": {
+        "summary": "Close early inside the callback. Cleanup also runs automatically on callback exit. From the UI, cancel the worker by key.",
+        "returns": "True on first close and false on repeated close.",
+        "example": "(@ client)",
+        "parameters": {
+          "client": {
+            "type": "client",
+            "description": "Open connection owned by the current TCP callback worker."
+          }
+        },
+        "platforms": "Enable with --features tls. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.5.0"
+      },
+      "failure?": {
+        "summary": "Recognize a TCP condition in a failed worker result. Incorrect arguments and callback errors are ordinary Scheme conditions.",
+        "returns": "A boolean.",
+        "example": "(@ value)",
+        "parameters": {
+          "value": {
+            "type": "any",
+            "description": "A worker failure or other value."
+          }
+        },
+        "platforms": "Enable with --features tls. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.5.0"
+      },
+      "failure-kind": {
+        "summary": "Distinguish certificate rejection, missing ALPN, protocol errors, TLS truncation and ordinary transport failures. Cancellation can suppress the event.",
+        "returns": "One of certificate, alpn, protocol, truncated, unavailable, lookup, busy, socket, timeout, closed or cancelled.",
+        "example": "(@ failure)",
+        "parameters": {
+          "failure": {
+            "type": "condition",
+            "description": "A TCP failure recognized by failure?."
+          }
+        },
+        "platforms": "Enable with --features tls. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.5.0"
+      },
+      "failure-operation": {
+        "summary": "Identify the TCP operation that failed.",
+        "returns": "The symbol resolve, connect, handshake, read or write.",
+        "example": "(@ failure)",
+        "parameters": {
+          "failure": {
+            "type": "condition",
+            "description": "A TCP failure recognized by failure?."
+          }
+        },
+        "platforms": "Enable with --features tls. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.5.0"
+      },
+      "failure-code": {
+        "summary": "Inspect the underlying platform error for diagnostics. Codes vary across operating systems.",
+        "returns": "A numeric error code or false when no code is available.",
+        "example": "(@ failure)",
+        "parameters": {
+          "failure": {
+            "type": "condition",
+            "description": "A TCP failure recognized by failure?."
+          }
+        },
+        "platforms": "Enable with --features tls. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.5.0"
+      },
+      "failure-transferred": {
+        "summary": "Inspect local progress before a failed write. A peer might have received any part of the prefix.",
+        "returns": "The number of application bytes accepted into TLS before failure, including buffered records. Never a peer acknowledgement.",
+        "example": "(@ failure)",
+        "parameters": {
+          "failure": {
+            "type": "condition",
+            "description": "A TCP failure recognized by failure?."
+          }
+        },
+        "platforms": "Enable with --features tls. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.5.0"
+      },
+      "resolve": {
+        "summary": "Resolve a hostname on a worker without opening a socket. Returns up to eight distinct addresses per family. Numeric literals bypass DNS. Cancel by key with async/cancel.",
+        "returns": "An effect delivering (worker key done addresses) with a nonempty list of numeric strings, failed with a condition or timeout. Automatic results alternate IPv6 and IPv4.",
+        "example": "(@ :addresses \"localhost\" :auto 3)",
+        "parameters": {
+          "key": {
+            "type": "key",
+            "description": "Worker identity. Reuse replaces pending work and suppresses stale results."
+          },
+          "host": {
+            "type": "string",
+            "description": "ASCII hostname, numeric IPv4 or bare IPv6 literal. Use ASCII A-labels for international names. No URL, port, brackets or zone suffix."
+          },
+          "family": {
+            "type": "symbol",
+            "description": "Choose :auto (default), :ipv4 or :ipv6. Automatic mode tries both families and prefers IPv6 when answers arrive together."
+          },
+          "seconds": {
+            "type": "number",
+            "description": "Positive timeout in seconds including queue time, at most 86400. Defaults to 10."
+          }
+        },
+        "platforms": "Enable with --features tls. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.5.0"
+      },
+      "version": {
+        "summary": "Inspect the negotiated version on the open client inside the worker callback.",
+        "returns": "The symbol tls1.3 or tls1.2, or #f on a closed or plain connection.",
+        "example": "(@ client)",
+        "parameters": {
+          "client": {
+            "type": "client",
+            "description": "Client owned by this callback worker."
+          }
+        },
+        "platforms": "Enable with --features tls. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.5.0"
+      },
+      "alpn": {
+        "summary": "Read the application protocol selected by the authenticated server.",
+        "returns": "The negotiated protocol string, or #f if absent or closed.",
+        "example": "(@ client)",
+        "parameters": {
+          "client": {
+            "type": "client",
+            "description": "Client owned by this callback worker."
+          }
+        },
+        "platforms": "Enable with --features tls. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.5.0"
+      }
+    },
+    "moi-network/stream": {
+      "perform": {
+        "summary": "Select a transport explicitly at runtime. Prefer tcp/perform or tls/perform for default arguments. A TLS failure never changes the selected transport.",
+        "returns": "An effect delivering (worker key done value), failed with a condition, timeout or coalesced progress. Cancellation drops pending delivery.",
+        "example": "(@ :hello :tls \"example.org\" 443 (fn [client report cancelled?] (stream/tls-version client)) '(\"http/1.1\") 15 8 :auto)",
+        "parameters": {
+          "key": {
+            "type": "key",
+            "description": "Worker identity. Reuse replaces pending work and suppresses stale results."
+          },
+          "host": {
+            "type": "string",
+            "description": "ASCII hostname, numeric IPv4 or bare IPv6 literal. Use ASCII A-labels for international names. No URL, port, brackets or zone suffix."
+          },
+          "port": {
+            "type": "integer",
+            "description": "Remote port from 1 through 65535."
+          },
+          "work": {
+            "type": "procedure",
+            "description": "Receives client, report and cancelled? on a worker. Return the final value. Progress reports coalesce."
+          },
+          "seconds": {
+            "type": "number",
+            "description": "Positive seconds, up to 86400. Defaults to 10 for one read or complete write, 30 for a session including queue time."
+          },
+          "connect-seconds": {
+            "type": "number",
+            "description": "One deadline for DNS, connection attempts and TLS handshake. Defaults to 10 seconds within the session deadline."
+          },
+          "family": {
+            "type": "symbol",
+            "description": "Choose :auto (default), :ipv4 or :ipv6. Automatic mode tries both families and prefers IPv6 when answers arrive together."
+          },
+          "protocols": {
+            "type": "list",
+            "description": "Use an empty list for TCP. TLS accepts up to 16 ALPN names and requires agreement on a nonempty offer."
+          },
+          "transport": {
+            "type": "symbol",
+            "description": "Explicit :tcp or :tls. A disabled feature fails before dialing."
+          }
+        },
+        "platforms": "Select --features tcp for plain streams or --features tls for encrypted streams. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.5.0"
+      },
+      "read!": {
+        "summary": "Read a bounded chunk from the owning worker. TLS requires an authenticated close notification for EOF.",
+        "returns": "A bytevector, or the EOF object after the peer stops sending. Check with eof-object?.",
+        "example": "(@ client 4096 2)",
+        "parameters": {
+          "client": {
+            "type": "client",
+            "description": "Open connection owned by the current TCP callback worker."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum byte count for this read, 1 through 1048576."
+          },
+          "seconds": {
+            "type": "number",
+            "description": "Positive seconds, up to 86400. Defaults to 10 for one read or complete write, 30 for a session including queue time."
+          }
+        },
+        "platforms": "Select --features tcp for plain streams or --features tls for encrypted streams. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.5.0"
+      },
+      "write-all!": {
+        "summary": "Send the whole buffer on the owning worker. TLS flushes encrypted records before return. No remote acknowledgement is implied.",
+        "returns": "Number of bytes accepted locally. Peer receipt and processing require an application acknowledgement.",
+        "example": "(@ client (string->utf8 \"hello\") 2)",
+        "parameters": {
+          "client": {
+            "type": "client",
+            "description": "Open connection owned by the current TCP callback worker."
+          },
+          "bytes": {
+            "type": "bytevector",
+            "description": "Zero through 16 MiB. Keep the bytes unchanged until the call returns."
+          },
+          "seconds": {
+            "type": "number",
+            "description": "Positive seconds, up to 86400. Defaults to 10 for one read or complete write, 30 for a session including queue time."
+          }
+        },
+        "platforms": "Select --features tcp for plain streams or --features tls for encrypted streams. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.5.0"
+      },
+      "close!": {
+        "summary": "Close early inside the callback. Cleanup also runs automatically on callback exit. From the UI, cancel the worker by key.",
+        "returns": "True on first close and false on repeated close.",
+        "example": "(@ client)",
+        "parameters": {
+          "client": {
+            "type": "client",
+            "description": "Open connection owned by the current TCP callback worker."
+          }
+        },
+        "platforms": "Select --features tcp for plain streams or --features tls for encrypted streams. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.5.0"
+      },
+      "failure?": {
+        "summary": "Recognize a TCP condition in a failed worker result. Incorrect arguments and callback errors are ordinary Scheme conditions.",
+        "returns": "A boolean.",
+        "example": "(@ value)",
+        "parameters": {
+          "value": {
+            "type": "any",
+            "description": "A worker failure or other value."
+          }
+        },
+        "platforms": "Select --features tcp for plain streams or --features tls for encrypted streams. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.5.0"
+      },
+      "failure-kind": {
+        "summary": "Distinguish certificate rejection, missing ALPN, protocol errors, TLS truncation and ordinary transport failures. Cancellation can suppress the event.",
+        "returns": "One of certificate, alpn, protocol, truncated, unavailable, lookup, busy, socket, timeout, closed or cancelled.",
+        "example": "(@ failure)",
+        "parameters": {
+          "failure": {
+            "type": "condition",
+            "description": "A TCP failure recognized by failure?."
+          }
+        },
+        "platforms": "Select --features tcp for plain streams or --features tls for encrypted streams. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.5.0"
+      },
+      "failure-operation": {
+        "summary": "Identify the TCP operation that failed.",
+        "returns": "The symbol resolve, connect, handshake, read or write.",
+        "example": "(@ failure)",
+        "parameters": {
+          "failure": {
+            "type": "condition",
+            "description": "A TCP failure recognized by failure?."
+          }
+        },
+        "platforms": "Select --features tcp for plain streams or --features tls for encrypted streams. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.5.0"
+      },
+      "failure-code": {
+        "summary": "Inspect the underlying platform error for diagnostics. Codes vary across operating systems.",
+        "returns": "A numeric error code or false when no code is available.",
+        "example": "(@ failure)",
+        "parameters": {
+          "failure": {
+            "type": "condition",
+            "description": "A TCP failure recognized by failure?."
+          }
+        },
+        "platforms": "Select --features tcp for plain streams or --features tls for encrypted streams. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.5.0"
+      },
+      "failure-transferred": {
+        "summary": "Inspect local progress before a failed write. A peer might have received any part of the prefix.",
+        "returns": "The number of application bytes accepted into TLS before failure, including buffered records. Never a peer acknowledgement.",
+        "example": "(@ failure)",
+        "parameters": {
+          "failure": {
+            "type": "condition",
+            "description": "A TCP failure recognized by failure?."
+          }
+        },
+        "platforms": "Select --features tcp for plain streams or --features tls for encrypted streams. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.5.0"
+      },
+      "resolve": {
+        "summary": "Resolve a hostname on a worker without opening a socket. Returns up to eight distinct addresses per family. Numeric literals bypass DNS. Cancel by key with async/cancel.",
+        "returns": "An effect delivering (worker key done addresses) with a nonempty list of numeric strings, failed with a condition or timeout. Automatic results alternate IPv6 and IPv4.",
+        "example": "(@ :addresses \"localhost\" :auto 3)",
+        "parameters": {
+          "key": {
+            "type": "key",
+            "description": "Worker identity. Reuse replaces pending work and suppresses stale results."
+          },
+          "host": {
+            "type": "string",
+            "description": "ASCII hostname, numeric IPv4 or bare IPv6 literal. Use ASCII A-labels for international names. No URL, port, brackets or zone suffix."
+          },
+          "family": {
+            "type": "symbol",
+            "description": "Choose :auto (default), :ipv4 or :ipv6. Automatic mode tries both families and prefers IPv6 when answers arrive together."
+          },
+          "seconds": {
+            "type": "number",
+            "description": "Positive timeout in seconds including queue time, at most 86400. Defaults to 10."
+          }
+        },
+        "platforms": "Select --features tcp for plain streams or --features tls for encrypted streams. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.5.0"
+      },
+      "alpn": {
+        "summary": "Read the application protocol selected by the authenticated server.",
+        "returns": "The negotiated protocol string, or #f if absent or closed.",
+        "example": "(@ client)",
+        "parameters": {
+          "client": {
+            "type": "client",
+            "description": "Client owned by this callback worker."
+          }
+        },
+        "platforms": "Select --features tcp for plain streams or --features tls for encrypted streams. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.5.0"
+      },
+      "tls-version": {
+        "summary": "Inspect the negotiated version on the open client inside the worker callback.",
+        "returns": "The symbol tls1.3 or tls1.2, or #f on a closed or plain connection.",
+        "example": "(@ client)",
+        "parameters": {
+          "client": {
+            "type": "client",
+            "description": "Client owned by this callback worker."
+          }
+        },
+        "platforms": "Select --features tcp for plain streams or --features tls for encrypted streams. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.5.0"
+      }
     }
   }
 }

@@ -1,4 +1,4 @@
-name: Check TCP clients and cost
+name: Check TCP, TLS and cost
 description: Exercise the packaged client against a loopback peer in a release build.
 runs:
   using: composite
@@ -8,6 +8,18 @@ runs:
       working-directory: sdk
       run: |
         set -- ./moi test --suite network-client --source ../package
+        if [ "$RUNNER_OS" = Linux ]; then
+          dbus-run-session -- xvfb-run -a "$@"
+        else
+          "$@"
+        fi
+    - name: Verify TLS, cancellation and system trust
+      env:
+        MOI_NETWORK_LIVE: '1'
+      shell: bash
+      working-directory: sdk
+      run: |
+        set -- ./moi test --suite network-tls --source ../package
         if [ "$RUNNER_OS" = Linux ]; then
           dbus-run-session -- xvfb-run -a "$@"
         else

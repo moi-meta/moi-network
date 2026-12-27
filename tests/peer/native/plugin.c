@@ -45,7 +45,14 @@ static int SDLCALL serve(void *unused) {
     Socket fd = accept(listener, NULL, NULL);
     if (fd == BAD) return -2;
     int count = 0;
-    if (expected < 0) {
+    if (expected == -2) {
+        // A non-TLS peer must never get a plaintext retry or application callback.
+        char hello[4096];
+        if (readable(fd) && recv(fd, hello, sizeof(hello), 0) > 0) {
+            const char reply[] = "HTTP/1.0 200 OK\r\n\r\n";
+            send(fd, reply, sizeof(reply) - 1, 0);
+        }
+    } else if (expected < 0) {
         // Do not drain input. Backpressure must expire at the client's deadline.
         Uint64 end = SDL_GetTicks() + 4000;
         while (!SDL_GetAtomicInt(&stopping) && SDL_GetTicks() < end) SDL_Delay(1);
