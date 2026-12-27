@@ -3,7 +3,10 @@
 // socket remains with the worker for ordinary nonblocking readiness waits.
 #ifdef MOI_MACOS
 #include <dlfcn.h>
-static void *(*moi_tls_start)(intptr_t, const char *, const char *);
+static void *(*moi_tls_start)(intptr_t, const char *, const char *, int64_t);
+static int64_t (*moi_tls_profile)(const char *, uint16_t, const char *, uint32_t,
+    const unsigned char *, size_t, const unsigned char *, size_t, const unsigned char *, size_t);
+static int (*moi_tls_manage)(int64_t, int);
 static int (*moi_tls_poll)(void *, int);
 static int (*moi_tls_io)(void *, int, unsigned char *, int);
 static void (*moi_tls_free)(void *);
@@ -14,6 +17,8 @@ static bool tls_load(void) {
     if (!lib) return false;
 #define LOAD(f) do { *(void **)(&f) = dlsym(lib, #f); if (!f) return false; } while (0)
     LOAD(moi_tls_start);
+    LOAD(moi_tls_profile);
+    LOAD(moi_tls_manage);
     LOAD(moi_tls_poll);
     LOAD(moi_tls_io);
     LOAD(moi_tls_free);
@@ -21,7 +26,10 @@ static bool tls_load(void) {
     return true;
 }
 #else
-extern void *moi_tls_start(intptr_t, const char *, const char *);
+extern void *moi_tls_start(intptr_t, const char *, const char *, int64_t);
+extern int64_t moi_tls_profile(const char *, uint16_t, const char *, uint32_t,
+    const unsigned char *, size_t, const unsigned char *, size_t, const unsigned char *, size_t);
+extern int moi_tls_manage(int64_t, int);
 extern int moi_tls_poll(void *, int);
 extern int moi_tls_io(void *, int, unsigned char *, int);
 extern void moi_tls_free(void *);

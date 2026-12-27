@@ -40,6 +40,25 @@
   (expect-raises error? (stream/perform 'key 'tcp "localhost" 80 void '("h2") 2 1 'auto))
   (expect-raises error? (stream/perform 'key 'other "localhost" 80 void '() 2 1 'auto)))
 
+(test "TLS profile limits reject ambiguous trust, malformed identity and invalid lifetimes before native work"
+  (for-each (lambda (time)
+              (expect-raises error? (tls/profile "example.org" 443 '() time)))
+            '(-1 0.1 3601 #f))
+  (expect-raises error? (tls/profile "localhost" 0))
+  (expect-raises error? (tls/profile "localhost" 443 '("h2" "h2")))
+  (expect-raises error? (tls/profile "localhost" 443 '() 30 '()))
+  (expect-raises error? (tls/profile "localhost" 443 '() 30 (list #vu8())))
+  (expect-raises error? (tls/profile "localhost" 443 '() 30 (make-list 17 #vu8(1))))
+  (expect-raises error? (tls/profile "localhost" 443 '() 30 (list (make-bytevector 262144))))
+  (expect-raises error? (tls/profile "localhost" 443 '() 30 #f (list #vu8(1)) #f))
+  (expect-raises error? (tls/profile "localhost" 443 '() 30 #f #f #vu8(1)))
+  (expect-raises error? (tls/profile "localhost" 443 '() 30 #f (list #vu8(1)) (make-bytevector 65537)))
+  (expect-raises error? (tls/perform-with 'fetch 17 void))
+  (expect-raises error? (tls/dispose! #f))
+  (expect-raises error? (tls/forget-sessions! 0))
+  (expect-raises error? (tls/peer-chain #f))
+  (expect-raises error? (tls/resumed? #f)))
+
 (test "TCP shares bounded admission, keyed replacement and queued timeouts"
   (workers/with-workers
     (lambda ()

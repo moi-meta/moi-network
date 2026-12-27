@@ -23,10 +23,28 @@
               (error 'echo "Wrong echo")))
           (loop (+ offset (bytevector-length part))))))))
 
+;; One endpoint, one owner. Only Check TLS contacts the public server.
+(def service #f)
+
 (defn check-secure [client report cancelled?]
-  (format "Verified example.org · ~a · ~a" (tls/version client) (tls/alpn client)))
+  ;; Read a response so that post-handshake tickets can arrive.
+  (tls/write-all! client
+    (string->utf8 "HEAD / HTTP/1.1\r\nHost: example.org\r\nConnection: close\r\n\r\n") 4)
+  (when (eof-object? (tls/read! client 256 4))
+    (error 'check-secure "Missing HTTP response"))
+  (format "~a · ~a · ~a · ~a certs" (tls/version client) (tls/alpn client)
+    (if (tls/resumed? client) "Resumed" "Full") (length (tls/peer-chain client))))
 
 (defevent update [status event]
+  (on :start []
+    => (set! service (tls/profile "example.org" 443 '("http/1.1") 120))
+       status)
+  (on :stop []
+    => (when service (tls/dispose! service))
+       status)
+  (on :forget []
+    => (tls/forget-sessions! service)
+       (moi/with-effects "Session cache cleared" (async/cancel :network)))
   ;; Reusing one worker key replaces any earlier request from this screen.
   (on :check []
     => (moi/with-effects "Checking…" (cost/perform :network)))
@@ -36,7 +54,7 @@
     => (moi/with-effects "Connecting…" (tcp/perform :network "localhost" 9000 check-echo 5 2 :auto)))
   (on :secure []
     => (moi/with-effects "Checking example.org…"
-         (tls/perform :network "example.org" 443 check-secure '("http/1.1") 15 10 :auto)))
+         (tls/perform-with :network service check-secure 15 10 :auto)))
   (on :cancel []
     => (moi/with-effects "Cancelled" (async/cancel :network)))
   (on :worker [:network :progress message] => message)
@@ -62,6 +80,7 @@
       (ui/button "Resolve localhost" (on-click '(resolve)))
       (ui/button "Test local echo" (on-click '(echo)))
       (ui/button "Check TLS" (on-click '(secure)))
+      (ui/button "Forget sessions" (on-click '(forget)))
       (ui/button "Cancel" (on-click '(cancel)))
       (ui/spacer))
     (padding :xl)))

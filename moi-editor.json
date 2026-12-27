@@ -619,7 +619,7 @@
       },
       "failure-kind": {
         "summary": "Distinguish certificate rejection, missing ALPN, protocol errors, TLS truncation and ordinary transport failures. Cancellation can suppress the event.",
-        "returns": "One of certificate, alpn, protocol, truncated, unavailable, lookup, busy, socket, timeout, closed or cancelled.",
+        "returns": "One of certificate, identity, profile, alpn, protocol, truncated, unavailable, lookup, busy, socket, timeout, closed or cancelled.",
         "example": "(@ failure)",
         "parameters": {
           "failure": {
@@ -719,6 +719,128 @@
         },
         "platforms": "Enable with --features tls. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
         "since": "0.5.0"
+      },
+      "profile": {
+        "summary": "Create an endpoint-bound TLS profile. The native runtime parses credentials synchronously. Each nonempty certificate list is limited to 256 KiB including four length bytes per item. Dispose when finished.",
+        "returns": "An opaque profile. Invalid roots, mismatched keys and exhaustion of 32 slots raise a stream failure without including credential bytes.",
+        "example": "(@ \"example.org\" 443 '(\"http/1.1\") 120)",
+        "parameters": {
+          "host": {
+            "type": "string",
+            "description": "ASCII hostname, numeric IPv4 or bare IPv6 literal. Use ASCII A-labels for international names. No URL, port, brackets or zone suffix."
+          },
+          "port": {
+            "type": "integer",
+            "description": "Remote port from 1 through 65535."
+          },
+          "protocols": {
+            "type": "list",
+            "description": "Optional ordered list of up to 16 distinct ALPN names of 1–255 visible ASCII characters. Empty by default. A nonempty offer requires an exact match."
+          },
+          "lifetime": {
+            "type": "integer",
+            "description": "Seconds from first use of a session cache, 0–3600. Zero (default) disables reuse. This limit never extends on use."
+          },
+          "roots": {
+            "type": "list or #f",
+            "description": "Use #f for platform trust or 1–16 DER CA bytevectors that replace it for this profile. An empty list is rejected."
+          },
+          "chain": {
+            "type": "list or #f",
+            "description": "Leaf-first client certificate chain of 1–16 DER bytevectors, paired with a key. Omit both for server authentication only."
+          },
+          "key": {
+            "type": "bytevector or #f",
+            "description": "Unencrypted PKCS#8 DER up to 64 KiB matching the first client certificate. Clear your input after construction."
+          }
+        },
+        "platforms": "Enable with --features tls. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.6.0"
+      },
+      "perform-with": {
+        "summary": "Connect using the profile’s fixed endpoint. A fresh handshake is used when resumption is disabled, expired or declined. No early data or plaintext retry.",
+        "returns": "A keyed effect with the same worker events as perform. The callback owns the client only for the duration of this call.",
+        "example": "(@ :check service (fn [client report cancelled?] (tls/resumed? client)) 15 10 :auto)",
+        "parameters": {
+          "key": {
+            "type": "key",
+            "description": "Worker identity. Reuse replaces pending work and suppresses stale results."
+          },
+          "profile": {
+            "type": "profile",
+            "description": "Opaque TLS profile with a fixed server, port, ordered ALPN offer, trust policy and client identity."
+          },
+          "work": {
+            "type": "procedure",
+            "description": "Receives client, report and cancelled? on a worker. Return the final value. Progress reports coalesce."
+          },
+          "seconds": {
+            "type": "number",
+            "description": "Positive seconds, up to 86400. Defaults to 10 for one read or complete write, 30 for a session including queue time."
+          },
+          "connect-seconds": {
+            "type": "number",
+            "description": "One deadline for DNS, connection attempts and TLS handshake. Defaults to 10 seconds within the session deadline."
+          },
+          "family": {
+            "type": "symbol",
+            "description": "Choose :auto (default), :ipv4 or :ipv6. Automatic mode tries both families and prefers IPv6 when answers arrive together."
+          }
+        },
+        "platforms": "Enable with --features tls. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.6.0"
+      },
+      "forget-sessions!": {
+        "summary": "Drop the profile’s session cache. Later connections start fresh. Active clients continue using the detached cache.",
+        "returns": "True for a live profile, false after disposal. The identity stays usable.",
+        "example": "(@ service)",
+        "parameters": {
+          "profile": {
+            "type": "profile",
+            "description": "Opaque TLS profile with a fixed server, port, ordered ALPN offer, trust policy and client identity."
+          }
+        },
+        "platforms": "Enable with --features tls. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.6.0"
+      },
+      "dispose!": {
+        "summary": "Retire a TLS profile and drop its cache and identity. Already admitted handshakes and connected workers can finish. Cancel active requests separately.",
+        "returns": "True on the first disposal and false thereafter. A queued effect using a retired profile fails closed.",
+        "example": "(@ service)",
+        "parameters": {
+          "profile": {
+            "type": "profile",
+            "description": "Opaque TLS profile with a fixed server, port, ordered ALPN offer, trust policy and client identity."
+          }
+        },
+        "platforms": "Enable with --features tls. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.6.0"
+      },
+      "resumed?": {
+        "summary": "Report whether the server actually resumed a prior session. Use inside the worker.",
+        "returns": "True only for a resumed TLS connection. False on a full handshake, plain stream or closed connection.",
+        "example": "(@ client)",
+        "parameters": {
+          "client": {
+            "type": "client",
+            "description": "Client owned by this callback worker."
+          }
+        },
+        "platforms": "Enable with --features tls. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.6.0"
+      },
+      "peer-chain": {
+        "summary": "Copy the verified peer certificate chain on its owning worker. On resumption this can be the original cached chain. Avoid logging certificate contents.",
+        "returns": "Fresh DER bytevectors in leaf-first order, or #f on a plain or closed connection. The root may be absent. The encoded copy is limited to 256 KiB.",
+        "example": "(@ client)",
+        "parameters": {
+          "client": {
+            "type": "client",
+            "description": "Client owned by this callback worker."
+          }
+        },
+        "platforms": "Enable with --features tls. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.6.0"
       }
     },
     "moi-network/stream": {
@@ -837,7 +959,7 @@
       },
       "failure-kind": {
         "summary": "Distinguish certificate rejection, missing ALPN, protocol errors, TLS truncation and ordinary transport failures. Cancellation can suppress the event.",
-        "returns": "One of certificate, alpn, protocol, truncated, unavailable, lookup, busy, socket, timeout, closed or cancelled.",
+        "returns": "One of certificate, identity, profile, alpn, protocol, truncated, unavailable, lookup, busy, socket, timeout, closed or cancelled.",
         "example": "(@ failure)",
         "parameters": {
           "failure": {
@@ -937,6 +1059,128 @@
         },
         "platforms": "Select --features tcp for plain streams or --features tls for encrypted streams. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
         "since": "0.5.0"
+      },
+      "tls-profile": {
+        "summary": "Create an endpoint-bound TLS profile. The native runtime parses credentials synchronously. Each nonempty certificate list is limited to 256 KiB including four length bytes per item. Dispose when finished.",
+        "returns": "An opaque profile. Invalid roots, mismatched keys and exhaustion of 32 slots raise a stream failure without including credential bytes.",
+        "example": "(@ \"example.org\" 443 '(\"http/1.1\") 120 #f #f #f)",
+        "parameters": {
+          "host": {
+            "type": "string",
+            "description": "ASCII hostname, numeric IPv4 or bare IPv6 literal. Use ASCII A-labels for international names. No URL, port, brackets or zone suffix."
+          },
+          "port": {
+            "type": "integer",
+            "description": "Remote port from 1 through 65535."
+          },
+          "protocols": {
+            "type": "list",
+            "description": "Optional ordered list of up to 16 distinct ALPN names of 1–255 visible ASCII characters. Empty by default. A nonempty offer requires an exact match."
+          },
+          "lifetime": {
+            "type": "integer",
+            "description": "Seconds from first use of a session cache, 0–3600. Zero (default) disables reuse. This limit never extends on use."
+          },
+          "roots": {
+            "type": "list or #f",
+            "description": "Use #f for platform trust or 1–16 DER CA bytevectors that replace it for this profile. An empty list is rejected."
+          },
+          "chain": {
+            "type": "list or #f",
+            "description": "Leaf-first client certificate chain of 1–16 DER bytevectors, paired with a key. Omit both for server authentication only."
+          },
+          "key": {
+            "type": "bytevector or #f",
+            "description": "Unencrypted PKCS#8 DER up to 64 KiB matching the first client certificate. Clear your input after construction."
+          }
+        },
+        "platforms": "Enable with --features tls. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.6.0"
+      },
+      "perform-with": {
+        "summary": "Connect using the profile’s fixed endpoint. A fresh handshake is used when resumption is disabled, expired or declined. No early data or plaintext retry.",
+        "returns": "A keyed effect with the same worker events as perform. The callback owns the client only for the duration of this call.",
+        "example": "(@ :check service (fn [client report cancelled?] (stream/resumed? client)) 15 10 :auto)",
+        "parameters": {
+          "key": {
+            "type": "key",
+            "description": "Worker identity. Reuse replaces pending work and suppresses stale results."
+          },
+          "profile": {
+            "type": "profile",
+            "description": "Opaque TLS profile with a fixed server, port, ordered ALPN offer, trust policy and client identity."
+          },
+          "work": {
+            "type": "procedure",
+            "description": "Receives client, report and cancelled? on a worker. Return the final value. Progress reports coalesce."
+          },
+          "seconds": {
+            "type": "number",
+            "description": "Positive seconds, up to 86400. Defaults to 10 for one read or complete write, 30 for a session including queue time."
+          },
+          "connect-seconds": {
+            "type": "number",
+            "description": "One deadline for DNS, connection attempts and TLS handshake. Defaults to 10 seconds within the session deadline."
+          },
+          "family": {
+            "type": "symbol",
+            "description": "Choose :auto (default), :ipv4 or :ipv6. Automatic mode tries both families and prefers IPv6 when answers arrive together."
+          }
+        },
+        "platforms": "Enable with --features tls. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.6.0"
+      },
+      "forget-sessions!": {
+        "summary": "Drop the profile’s session cache. Later connections start fresh. Active clients continue using the detached cache.",
+        "returns": "True for a live profile, false after disposal. The identity stays usable.",
+        "example": "(@ service)",
+        "parameters": {
+          "profile": {
+            "type": "profile",
+            "description": "Opaque TLS profile with a fixed server, port, ordered ALPN offer, trust policy and client identity."
+          }
+        },
+        "platforms": "Enable with --features tls. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.6.0"
+      },
+      "dispose!": {
+        "summary": "Retire a TLS profile and drop its cache and identity. Already admitted handshakes and connected workers can finish. Cancel active requests separately.",
+        "returns": "True on the first disposal and false thereafter. A queued effect using a retired profile fails closed.",
+        "example": "(@ service)",
+        "parameters": {
+          "profile": {
+            "type": "profile",
+            "description": "Opaque TLS profile with a fixed server, port, ordered ALPN offer, trust policy and client identity."
+          }
+        },
+        "platforms": "Enable with --features tls. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.6.0"
+      },
+      "resumed?": {
+        "summary": "Report whether the server actually resumed a prior session. Use inside the worker.",
+        "returns": "True only for a resumed TLS connection. False on a full handshake, plain stream or closed connection.",
+        "example": "(@ client)",
+        "parameters": {
+          "client": {
+            "type": "client",
+            "description": "Client owned by this callback worker."
+          }
+        },
+        "platforms": "Enable with --features tls. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.6.0"
+      },
+      "peer-chain": {
+        "summary": "Copy the verified peer certificate chain on its owning worker. On resumption this can be the original cached chain. Avoid logging certificate contents.",
+        "returns": "Fresh DER bytevectors in leaf-first order, or #f on a plain or closed connection. The root may be absent. The encoded copy is limited to 256 KiB.",
+        "example": "(@ client)",
+        "parameters": {
+          "client": {
+            "type": "client",
+            "description": "Client owned by this callback worker."
+          }
+        },
+        "platforms": "Enable with --features tls. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.6.0"
       }
     }
   }

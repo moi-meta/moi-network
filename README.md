@@ -4,13 +4,13 @@ UDP, LAN discovery and optional TCP and authenticated TLS clients with hostname 
 
 | What you need | Install |
 | --- | --- |
-| UDP, interfaces and discovery | `moi add moi-network@0.5.0` |
-| DNS and TCP clients | `moi add moi-network@0.5.0 --features tcp` |
-| Network cost and stream client | `moi add moi-network@0.5.0 --features cost,tcp` |
-| Authenticated TLS clients | `moi add moi-network@0.5.0 --features tls` |
-| All features | `moi add moi-network@0.5.0 --features cost,multicast,tcp,tls` |
+| UDP, interfaces and discovery | `moi add moi-network@0.6.0` |
+| DNS and TCP clients | `moi add moi-network@0.6.0 --features tcp` |
+| Network cost and stream client | `moi add moi-network@0.6.0 --features cost,tcp` |
+| Authenticated TLS clients | `moi add moi-network@0.6.0 --features tls` |
+| All features | `moi add moi-network@0.6.0 --features cost,multicast,tcp,tls` |
 
-For an existing project use `moi update` with the full selection. Features are independent. Omit unused imports. Both editors and `moi api` use the project's selection. Browse the [versioned API reference](https://moi-meta.github.io/moi-registry/?package=moi-network%400.5.0).
+For an existing project use `moi update` with the full selection. Features are independent. Omit unused imports. Both editors and `moi api` use the project's selection. Browse the [versioned API reference](https://moi-meta.github.io/moi-registry/?package=moi-network%400.6.0).
 
 ## Authenticated TLS clients
 
@@ -44,7 +44,37 @@ Install with `--features tls`. Use the **original hostname** for DNS, SNI and ce
 
 The optional [Rust engine](engine/) uses rustls and ring, with TLS 1.3 preferred and TLS 1.2 available. Separate system TLS implementations would save bundled space and receive OS protocol updates, but require maintaining four different handshake, I/O and error paths. A single pinned engine gives consistent ALPN, cancellation and truncation behavior. Package maintainers must rebuild it for upstream security fixes. The manifest pins a SHA-256 verified runtime per target. Application builds need neither Rust nor moi-crypto. Leaving out `tls` omits this runtime and Android bridge.
 
-Desktop verification uses [rustls-platform-verifier](https://github.com/rustls/rustls-platform-verifier) with system trust. Android checks the chain and hostname with the platform trust manager's accepted issuers and applies Android's host-aware trust check. Private trust configuration, client certificates, early data and session reuse are outside this release.
+Desktop verification uses [rustls-platform-verifier](https://github.com/rustls/rustls-platform-verifier) with system trust. Android checks the chain and hostname with the platform trust manager's accepted issuers and applies Android's host-aware trust check. Profiles that specify their own anchors use rustls WebPKI with that list exclusively. This deliberately replaces platform trust and Android host policy for that endpoint. Use system trust unless the service has an independently provisioned private authority.
+
+## TLS profiles and mutual authentication
+
+`tls/perform` keeps its existing behavior. Each call uses system trust with no client identity or session cache. Create a profile to configure a specific service or reuse its sessions. The [example](example/main.moi) creates one at startup, reads a reply to receive tickets, shows the negotiated protocol and chain length, and disposes it on stop.
+
+```scheme
+(import
+  moi-network/tls)
+
+(defn make-service [ca leaf key]
+  (dynamic-wind void
+    (fn []
+      (tls/profile "devices.example.org" 443 '("http/1.1") 120
+        (list ca) (list leaf) key))
+    (fn [] (bytevector-fill! key 0))))
+
+(defn inspect [client report cancelled?]
+  (list (tls/version client) (tls/resumed? client)
+        (length (tls/peer-chain client))))
+
+(defn connect [service]
+  (tls/perform-with :devices service inspect 15 10 :auto))
+```
+
+- **Server trust.** Pass `#f` (the default) for system trust. To trust only your own service authorities, supply 1–16 DER CA bytevectors. An empty list is an error. Hostname checks always apply. Never trust an unverified certificate from the network. The optional protocol list must match what your application speaks.
+- **Client identity.** Supply the client leaf first, followed by any intermediate certificates. Pair it with an unencrypted PKCS#8 DER private key of at most 64 KiB. Each list may contain up to 16 certificates and 256 KiB including four length bytes per item. Omit both identity arguments for server authentication only. System roots and a client identity can be used together. The server decides whether to request and accept the identity. TLS 1.3 may report rejection at the first I/O. Wait for the application response.
+- **Ownership.** Construct a profile once outside rendering with the native runtime active. Parsing is synchronous and copies the public data into native storage. The native signer parses the borrowed key before returning. Obtain it from protected storage and clear the caller's mutable buffer even on failure. Never persist credentials in application state, logs or assets. Clearing a buffer cannot erase earlier copies made by a runtime or provider. Malformed roots, mismatched keys and slot exhaustion raise `certificate`, `identity` or `busy` conditions without credential bytes.
+- **Inspection.** Inside the worker, `tls/peer-chain` returns fresh leaf-first DER copies of the verified peer chain. A root may be absent. Resumption can return the original chain. Use this for inspection after authentication. It cannot change acceptance of a certificate. `tls/resumed?` reports actual reuse.
+- **Reuse.** `(tls/profile "example.org" 443 '("http/1.1") 120)` enables resumption for 120 seconds. Default zero disables it. A nonzero integer up to 3600 bounds a cache generation from its first use. Expiry is checked on access. Up to 32 live profiles hold separate rustls caches for a single host, port, ordered ALPN offer, trust policy and client identity. Each holds at most eight TLS 1.3 tickets and one TLS 1.2 session. Nothing is written to disk. Early data is disabled. Read a response to process TLS 1.3 tickets. A server may always request a full handshake.
+- **Retirement.** `(tls/forget-sessions! service)` detaches the cache for future connections. Call it when platform trust changes. To rotate credentials or sign out, cancel active worker keys and call `(tls/dispose! service)`. Already admitted connections can finish. They cannot repopulate the new cache. A second disposal returns false. Never reuse a retired profile. Shutdown releases remaining registrations.
 
 ## TCP clients
 
@@ -154,10 +184,26 @@ Run `moi add moi-network --features multicast` or `moi update moi-network --feat
 
 Use a unique key per receiver. Stop on timeout or cancellation. The lock releases on pause or disposal and reacquires on resume while active. Expect `held`, `released` or `unavailable` native-service events. On desktop the owner passes through unchanged. A network may still filter packets, so keep a manual address option. See the [Android lifecycle probe](tests/multicast/main.moi).
 
-Moving from the separate 0.1.0 package? Remove `moi-multicast` with `moi remove moi-multicast`, enable the feature above, and change the import to `moi-network/multicast`. Keep calls to `multicast/listen`. To turn it off, remove the import and calls and run `moi update moi-network@0.5.0 --no-features`.
+Moving from the separate 0.1.0 package? Remove `moi-multicast` with `moi remove moi-multicast`, enable the feature above, and change the import to `moi-network/multicast`. Keep calls to `multicast/listen`. To turn it off, remove the import and calls and run `moi update moi-network@0.6.0 --no-features`.
 
 ## Release checks
 
 From the moi SDK checkout run `moi test --suite network-client --source ../moi-network` for the desktop host, or add `--target x86_64 --serial SERIAL` for a test emulator. The private peer binds only to loopback. It verifies the byte sequence before acknowledging, stalls to force a partial write and tests EOF, cancellation, timeouts, ownership and refusal. The benchmark includes scheduling, connect, transfer, acknowledgement, EOF and cleanup. It logs five 1 MiB samples after one warmup. The `network-features` suite checks Android packaging with all features, each one alone and none. Neither fixture ships in the library.
 
 Run `moi test --suite network-tls --source ../moi-network` for stalled, cancelled and plaintext peers. Set `MOI_NETWORK_LIVE=1` to also negotiate HTTP/1.1 with example.org and exchange encrypted bytes. The manual release workflow includes this live check. Run `cargo test --locked --release --manifest-path engine/Cargo.toml -- --nocapture` in the package checkout for loopback certificate, identity, ALPN, closure and version tests. The benchmark reports five full handshake times per protocol after warmup. Its private test authority exists only in the test process.
+
+### Mutual TLS measurements for 0.6.0
+
+The [release tests](https://github.com/moi-meta/moi-network/blob/v0.6.0/engine/src/sessions.rs) issue temporary server and client identities and require mutual authentication. They assert the actual handshake kind, inspect the server chain on full and resumed streams, verify the client identity on the server and exchange bytes. They reject missing credentials, a wrong authority and mismatched keys. They also exercise lifetime expiry, cache reset, disposal, isolation by endpoint and profile, and fallback after a server restart.
+
+Median client times after one warmup, nine samples per mode. The same loopback server requires a client certificate in both modes. DNS, TCP setup, profile preparation, payload processing and rendering are excluded. The [desktop measurements](https://github.com/moi-meta/moi-network/actions/runs/52176021768) use GitHub-hosted runners.
+
+| Host | 1.3 full | 1.3 resumed | 1.2 full | 1.2 resumed |
+| --- | ---: | ---: | ---: | ---: |
+| Windows Server 2022 x64 | 13.02 ms | 15.07 ms | 30.75 ms | 15.15 ms |
+| Ubuntu 22.04 x64 | 6.76 ms | 2.99 ms | 9.61 ms | 2.56 ms |
+| macOS 15 ARM64 | 10.64 ms | 10.79 ms | 20.69 ms | 10.46 ms |
+| macOS 15 Intel | 8.07 ms | 4.66 ms | 10.93 ms | 3.76 ms |
+| Android 15 x86_64 emulator, 16 KiB pages | 25.30 ms | 6.61 ms | 45.18 ms | 6.13 ms |
+
+A test-only counter measured gross client-thread allocation requests over the same interval. Across these runs, TLS 1.3 used about 29.7 kB full and 22.0 kB resumed. TLS 1.2 used 29.7 and 17.6 kB respectively. Resident memory and retained cache size are separate quantities. TLS 1.3 timing varied with host scheduling and was slower on Windows here. The test does not predict physical phone performance.

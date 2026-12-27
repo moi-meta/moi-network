@@ -187,6 +187,8 @@ static void start(SDL_Window *window) {
         moi_plugin_bind("moi_network_tls_start", (void *)moi_tls_start);
         moi_plugin_bind("moi_network_tls_poll", (void *)moi_tls_poll);
         moi_plugin_bind("moi_network_tls_free", (void *)moi_tls_free);
+        moi_plugin_bind("moi_network_tls_profile", (void *)moi_tls_profile);
+        moi_plugin_bind("moi_network_tls_manage", (void *)moi_tls_manage);
         BIND(tls_transfer);
     }
 #endif
@@ -201,6 +203,10 @@ static void start(SDL_Window *window) {
 #undef BIND
 }
 static void shutdown_udp(void) {
+#if __has_include("moi_tls.h")
+    if (tls_ready) moi_tls_manage(0, 3);
+    tls_ready = false;
+#endif
     for (int i = 0; i < LIMIT; ++i) if (slots[i].id) close_udp(slots[i].id);
 #ifdef _WIN32
     if (ready) WSACleanup();

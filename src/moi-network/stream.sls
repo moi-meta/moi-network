@@ -1,7 +1,8 @@
 (library (moi-network stream)
   (export perform resolve read! write-all! close!
           failure? failure-kind failure-operation failure-code failure-transferred
-          tls-version alpn)
+          tls-version alpn tls-profile perform-with forget-sessions!
+          dispose! resumed? peer-chain)
   (import (chezscheme) (prefix (moi async) async/))
 
   ;; The runtime owns admission, replacement, cancellation and event delivery.
@@ -59,7 +60,7 @@
     (abort! client op
       (case code
         [(-3) 'certificate] [(-5) 'truncated] [(-6) 'socket]
-        [(-7) 'busy] [(-8) 'alpn] [else 'protocol])
+        [(-7) 'busy] [(-8) 'alpn] [(-9) 'profile] [(-10) 'identity] [else 'protocol])
       #f count))
 
   (define (tls-io client mode data offset size)
@@ -222,10 +223,74 @@
             [(null? (cdr args)) (string-copy (car args))]
             [else (string-append (car args) "\n" (join (cdr args)))])))
 
-  (define (handshake client name protocols end)
+  ;; The opaque handle carries no certificate or key data. Even a queued
+  ;; effect holds only the token and the already validated endpoint.
+  (define-record-type (endpoint make-endpoint endpoint?)
+    (opaque #t)
+    (fields token host port protocols))
+
+  (define (encode-certificates items)
+    (unless (and (list? items) (<= 1 (length items) 16)
+                 (for-all (lambda (item) (and (bytevector? item) (positive? (bytevector-length item)))) items))
+      (error 'tls-profile "expected 1 to 16 nonempty DER certificates"))
+    (let ([size (apply + (map (lambda (item) (+ 4 (bytevector-length item))) items))])
+      (when (> size 262144) (error 'tls-profile "certificate list exceeds 256 KiB with lengths"))
+      (let ([bytes (make-bytevector size)])
+        (let loop ([i 0] [xs items])
+          (if (null? xs) bytes
+            (let ([n (bytevector-length (car xs))])
+              (bytevector-u32-set! bytes i n (endianness big))
+              (bytevector-copy! (car xs) 0 bytes (+ i 4) n)
+              (loop (+ i 4 n) (cdr xs))))))))
+
+  (define (tls-profile host port protocols lifetime roots chain key)
+    (unless (and (fixnum? port) (<= 1 port 65535) (fixnum? lifetime) (<= 0 lifetime 3600))
+      (error 'tls-profile "expected port 1–65535 and an integer session lifetime of 0–3600 seconds"))
+    (unless (or (and (not chain) (not key))
+                (and chain (bytevector? key) (<= 1 (bytevector-length key) 65536)))
+      (error 'tls-profile "provide both a client certificate chain and a PKCS#8 key up to 64 KiB"))
+    (let ([name (host-name 'tls-profile host)] [names (offers protocols)]
+          [trust (if roots (encode-certificates roots) #vu8())]
+          [certs (if chain (encode-certificates chain) #vu8())]
+          [secret (or key #vu8())])
+      (unless (enabled? 2) (abort! #f 'profile 'unavailable #f 0))
+      (let ([token ((foreign-procedure "moi_network_tls_profile"
+                      (string unsigned-16 string unsigned-32 u8* uptr u8* uptr u8* uptr) integer-64)
+                    name port names lifetime trust (bytevector-length trust)
+                    certs (bytevector-length certs) secret (bytevector-length secret))])
+        (unless (positive? token) (tls-failure! #f 'profile token 0))
+        (make-endpoint token name port names))))
+
+  (define (manage profile action)
+    (unless (endpoint? profile) (error 'tls-profile "expected a TLS profile"))
+    (and (enabled? 2)
+         (not (zero? ((foreign-procedure "moi_network_tls_manage" (integer-64 int) int)
+                      (endpoint-token profile) action)))))
+  (define (forget-sessions! profile) (manage profile 1))
+  (define (dispose! profile) (manage profile 2))
+
+  (define (resumed? client)
+    (owned! client)
+    (and (client-secure client) (= (tls-io client 5 #vu8(0) 0 0) 1)))
+
+  (define (peer-chain client)
+    (owned! client)
+    (and (client-secure client)
+      (let ([size (tls-io client 6 #vu8(0) 0 0)])
+        (unless (<= 1 size 262144) (abort! client 'inspect 'certificate #f 0))
+        (let ([bytes (make-bytevector size)])
+          (unless (= size (tls-io client 6 bytes 0 size)) (abort! client 'inspect 'certificate #f 0))
+          (let loop ([i 0] [out '()])
+            (if (= i size) (reverse out)
+              (let* ([n (bytevector-u32-ref bytes i (endianness big))]
+                     [cert (make-bytevector n)])
+                (bytevector-copy! bytes (+ i 4) cert 0 n)
+                (loop (+ i 4 n) (cons cert out)))))))))
+
+  (define (handshake client name protocols end token)
     (remaining client 'handshake end 0)
-    (let ([ptr ((foreign-procedure "moi_network_tls_start" (iptr string string) iptr)
-                (client-fd client) name protocols)])
+    (let ([ptr ((foreign-procedure "moi_network_tls_start" (iptr string string integer-64) iptr)
+                (client-fd client) name protocols token)])
       (when (zero? ptr) (tls-failure! client 'handshake -7 0))
       (client-secure-set! client ptr)
       (let loop ()
@@ -240,21 +305,31 @@
     (unless (and (memq transport '(tcp tls)) (fixnum? port) (<= 1 port 65535)
                  (procedure? work) (or (eq? transport 'tls) (null? protocols)))
       (error 'perform "expected tcp or tls, port 1–65535 and callback. Only TLS accepts ALPN."))
+    (connect key (host-name 'perform host) port work (offers protocols)
+             seconds connect-seconds family (eq? transport 'tls) #f))
+
+  (define (perform-with key profile work seconds connect-seconds family)
+    (unless (and (endpoint? profile) (procedure? work))
+      (error 'perform-with "expected a TLS profile and worker callback"))
+    (connect key (endpoint-host profile) (endpoint-port profile) work (endpoint-protocols profile)
+             seconds connect-seconds family #t profile))
+
+  (define (connect key name port work names seconds connect-seconds family secure? profile)
     (duration 'perform seconds)
-    (let ([name (host-name 'perform host)] [mode (family-code 'perform family)]
-          [secure? (eq? transport 'tls)] [names (offers protocols)]
+    (let ([mode (family-code 'perform family)]
           [connect-ms (duration 'perform connect-seconds)])
       (async/perform key
         (lambda (report cancelled?)
           (unless (enabled? (if secure? 2 1))
             (abort! #f 'connect 'unavailable #f 0))
+          (when (and profile (not (manage profile 0))) (abort! #f 'profile 'closed #f 0))
           (let* ([end (+ (real-time) connect-ms)]
                  [fd (dial name mode port connect-ms cancelled?)]
                  [session (make-client fd (get-thread-id) cancelled? #f)])
             (dynamic-wind
               (lambda () (unless (client-fd session) (error 'stream "connection has ended")))
               (lambda ()
-                (when secure? (handshake session name names end))
+                (when secure? (handshake session name names end (if profile (endpoint-token profile) 0)))
                 (remaining session 'connect end 0)
                 (work session report cancelled?))
               (lambda () (close! session)))))

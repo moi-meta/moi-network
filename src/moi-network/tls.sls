@@ -1,8 +1,32 @@
 (library (moi-network tls)
   (export perform resolve read! write-all! close!
           failure? failure-kind failure-operation failure-code failure-transferred
-          version alpn)
-  (import (chezscheme) (prefix (moi-network stream) stream/))
+          version alpn profile perform-with forget-sessions!
+          dispose! resumed? peer-chain)
+  (import (except (chezscheme) profile) (prefix (moi-network stream) stream/))
+
+  (define profile
+    (case-lambda
+      [(host port) (profile host port '())]
+      [(host port protocols) (profile host port protocols 0)]
+      [(host port protocols lifetime) (profile host port protocols lifetime #f)]
+      [(host port protocols lifetime roots) (profile host port protocols lifetime roots #f #f)]
+      [(host port protocols lifetime roots chain key)
+       (stream/tls-profile host port protocols lifetime roots chain key)]))
+
+  (define perform-with
+    (case-lambda
+      [(key profile work) (perform-with key profile work 30)]
+      [(key profile work seconds) (perform-with key profile work seconds 10)]
+      [(key profile work seconds connect-seconds)
+       (perform-with key profile work seconds connect-seconds 'auto)]
+      [(key profile work seconds connect-seconds family)
+       (stream/perform-with key profile work seconds connect-seconds family)]))
+
+  (define (forget-sessions! profile) (stream/forget-sessions! profile))
+  (define (dispose! profile) (stream/dispose! profile))
+  (define (resumed? client) (stream/resumed? client))
+  (define (peer-chain client) (stream/peer-chain client))
 
   (define perform
     (case-lambda
