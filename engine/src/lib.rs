@@ -12,6 +12,7 @@ use std::time::Duration;
 
 #[cfg(target_os = "android")]
 mod android;
+mod profile;
 #[cfg(test)]
 mod tests;
 
@@ -57,7 +58,8 @@ fn platform() -> Result<ClientConfig> {
         ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
             .with_protocol_versions(&[&rustls::version::TLS13, &rustls::version::TLS12])
             .map_err(tls_error)?
-            .with_root_certificates(android::roots()?)
+            .dangerous()
+            .with_custom_certificate_verifier(android::platform_verifier()?)
             .with_no_client_auth(),
     )
 }
@@ -142,7 +144,7 @@ fn handshake(
     if !protocols.is_empty() {
         config.alpn_protocols = protocols.split(|&v| v == 0).map(|p| p.to_vec()).collect();
     }
-    config.resumption = rustls::client::Resumption::disabled();
+
     let mut conn = ClientConnection::new(Arc::new(config), identity).map_err(tls_error)?;
     conn.set_buffer_limit(Some(65536));
     let mut client = Box::new(Secure { conn, socket });
@@ -194,7 +196,7 @@ impl Drop for Permit {
         ACTIVE.fetch_sub(1, Ordering::AcqRel);
     }
 }
-fn start(socket: TcpStream, host: String, protocols: Vec<u8>) -> Result<Box<Session>> {
+fn start(socket: TcpStream, host: String, protocols: Vec<u8>, id: i64) -> Result<Box<Session>> {
     // Limit slow OS trust calls, including ones whose caller already timed out.
     if ACTIVE.fetch_add(1, Ordering::AcqRel) >= 4 {
         ACTIVE.fetch_sub(1, Ordering::AcqRel);
@@ -207,11 +209,28 @@ fn start(socket: TcpStream, host: String, protocols: Vec<u8>) -> Result<Box<Sess
     std::thread::Builder::new()
         .name("moi-tls".into())
         .spawn(move || {
-            let result = platform()
+            let mut system = true;
+            let config = if id == 0 {
+                platform().map(|mut cfg| {
+                    cfg.resumption = rustls::client::Resumption::disabled();
+                    cfg
+                })
+            } else {
+                profile::find(id).and_then(|profile| {
+                    system = profile.system();
+                    let port = socket.peer_addr().map_err(|_| SOCKET)?.port();
+                    profile.config(&host, port, &protocols)
+                })
+            };
+            let result = config
                 .and_then(|cfg| handshake(socket, cfg, &host, &protocols, &cancelled))
                 .and_then(|s| {
                     #[cfg(target_os = "android")]
-                    android::check(&s.conn, &host)?;
+                    if system && s.conn.handshake_kind() == Some(rustls::HandshakeKind::Resumed) {
+                        android::check(s.conn.peer_certificates().ok_or(TRUST)?, &host)?;
+                    }
+                    #[cfg(not(target_os = "android"))]
+                    let _ = system;
                     Ok(s)
                 });
             drop(permit);
@@ -224,6 +243,17 @@ fn start(socket: TcpStream, host: String, protocols: Vec<u8>) -> Result<Box<Sess
     }))
 }
 
+unsafe fn endpoint(host: *const c_char, offers: *const c_char) -> Result<(String, Vec<u8>)> {
+    let name = CStr::from_ptr(host).to_str().map_err(|_| TRUST)?;
+    let mut protocols = CStr::from_ptr(offers).to_bytes().to_vec();
+    for byte in &mut protocols {
+        if *byte == b'\n' {
+            *byte = 0;
+        }
+    }
+    Ok((name.trim_end_matches('.').into(), protocols))
+}
+
 // All pointers are supplied by the private plugin shim on the owning worker.
 // No buffers from Scheme are retained past a call.
 #[no_mangle]
@@ -231,20 +261,15 @@ pub unsafe extern "C" fn moi_tls_start(
     fd: isize,
     host: *const c_char,
     offers: *const c_char,
+    id: i64,
 ) -> *mut Session {
     let Ok(socket) = duplicate(fd) else {
         return std::ptr::null_mut();
     };
-    let Ok(name) = CStr::from_ptr(host).to_str() else {
+    let Ok((name, protocols)) = endpoint(host, offers) else {
         return std::ptr::null_mut();
     };
-    let mut protocols = CStr::from_ptr(offers).to_bytes().to_vec();
-    for byte in &mut protocols {
-        if *byte == b'\n' {
-            *byte = 0;
-        }
-    }
-    start(socket, name.trim_end_matches('.').into(), protocols)
+    start(socket, name, protocols, id)
         .map(Box::into_raw)
         .unwrap_or(std::ptr::null_mut())
 }
@@ -286,6 +311,13 @@ pub unsafe extern "C" fn moi_tls_io(s: &mut Session, op: i32, data: *mut u8, n: 
             std::ptr::copy_nonoverlapping(value.as_ptr(), data, value.len());
             Ok(value.len())
         }
+        5 => Ok(usize::from(
+            stream.conn.handshake_kind() == Some(rustls::HandshakeKind::Resumed),
+        )),
+        6 => profile::inspect(
+            &stream.conn,
+            std::slice::from_raw_parts_mut(data, n as usize),
+        ),
         _ => return PROTOCOL,
     };
     result.map(|n| n as i32).unwrap_or_else(|e| e)

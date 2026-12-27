@@ -3,7 +3,15 @@ use jni::{
     objects::{GlobalRef, JByteArray, JClass, JObject, JObjectArray, JValue},
     JNIEnv, JavaVM,
 };
-use rustls::{pki_types::CertificateDer, ClientConnection, RootCertStore};
+use rustls::{
+    client::{
+        danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
+        WebPkiServerVerifier,
+    },
+    pki_types::{CertificateDer, ServerName, UnixTime},
+    CertificateError, DigitallySignedStruct, Error, RootCertStore, SignatureScheme,
+};
+use std::sync::Arc;
 use std::sync::OnceLock;
 
 static BRIDGE: OnceLock<(JavaVM, GlobalRef)> = OnceLock::new();
@@ -44,8 +52,7 @@ pub fn roots() -> Result<RootCertStore> {
     })
 }
 
-pub fn check(client: &ClientConnection, host: &str) -> Result<()> {
-    let certs = client.peer_certificates().ok_or(TRUST)?;
+pub fn check(certs: &[CertificateDer<'_>], host: &str) -> Result<()> {
     call(|env, class| {
         let chain = env.new_object_array(certs.len() as i32, "[B", JObject::null())?;
         for (i, cert) in certs.iter().enumerate() {
@@ -61,4 +68,56 @@ pub fn check(client: &ClientConnection, host: &str) -> Result<()> {
         )?;
         Ok(())
     })
+}
+
+// Run both platform policy and WebPKI inside certificate verification, before
+// rustls can send a client certificate. Signature checks stay with WebPKI.
+#[derive(Debug)]
+struct AndroidVerifier(Arc<WebPkiServerVerifier>);
+pub fn platform_verifier() -> Result<Arc<dyn ServerCertVerifier>> {
+    let inner = WebPkiServerVerifier::builder_with_provider(
+        Arc::new(roots()?),
+        Arc::new(rustls::crypto::ring::default_provider()),
+    )
+    .build()
+    .map_err(|_| TRUST)?;
+    Ok(Arc::new(AndroidVerifier(inner)))
+}
+impl ServerCertVerifier for AndroidVerifier {
+    fn verify_server_cert(
+        &self,
+        leaf: &CertificateDer<'_>,
+        rest: &[CertificateDer<'_>],
+        name: &ServerName<'_>,
+        ocsp: &[u8],
+        now: UnixTime,
+    ) -> std::result::Result<ServerCertVerified, Error> {
+        let verified = self.0.verify_server_cert(leaf, rest, name, ocsp, now)?;
+        let mut chain = Vec::with_capacity(rest.len() + 1);
+        chain.push(leaf.clone());
+        chain.extend_from_slice(rest);
+        check(&chain, &name.to_str()).map_err(|_| {
+            Error::InvalidCertificate(CertificateError::ApplicationVerificationFailure)
+        })?;
+        Ok(verified)
+    }
+    fn verify_tls12_signature(
+        &self,
+        msg: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> std::result::Result<HandshakeSignatureValid, Error> {
+        self.0.verify_tls12_signature(msg, cert, dss)
+    }
+    fn verify_tls13_signature(
+        &self,
+        msg: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> std::result::Result<HandshakeSignatureValid, Error> {
+        self.0.verify_tls13_signature(msg, cert, dss)
+    }
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.0.supported_verify_schemes()
+    }
 }
