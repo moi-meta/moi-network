@@ -1,19 +1,19 @@
 # moi-network
 
-UDP, LAN discovery and optional TCP clients, network cost and Android multicast for moi 2.4.0 through 2.x. Supports Windows x64, Linux x64, macOS arm64 and x64, Android arm64 and x86-64.
+UDP, LAN discovery and optional TCP clients with hostname resolution, network cost and Android multicast for moi 2.4.0 through 2.x. Supports Windows x64, Linux x64, macOS arm64 and x64, Android arm64 and x86-64.
 
 | What you need | Install |
 | --- | --- |
-| UDP, interfaces and discovery | `moi add moi-network@0.3.0` |
-| Stream client | `moi add moi-network@0.3.0 --features tcp` |
-| Network cost and stream client | `moi add moi-network@0.3.0 --features cost,tcp` |
-| All features | `moi add moi-network@0.3.0 --features cost,multicast,tcp` |
+| UDP, interfaces and discovery | `moi add moi-network@0.4.0` |
+| DNS and TCP clients | `moi add moi-network@0.4.0 --features tcp` |
+| Network cost and stream client | `moi add moi-network@0.4.0 --features cost,tcp` |
+| All features | `moi add moi-network@0.4.0 --features cost,multicast,tcp` |
 
-For an existing project use `moi update` with the full selection. Features are independent. Omit unused imports. Both editors and `moi api` use the project's selection. Browse the [versioned API reference](https://moi-meta.github.io/moi-registry/?package=moi-network%400.3.0).
+For an existing project use `moi update` with the full selection. Features are independent. Omit unused imports. Both editors and `moi api` use the project's selection. Browse the [versioned API reference](https://moi-meta.github.io/moi-registry/?package=moi-network%400.4.0).
 
 ## TCP clients
 
-Try the [local echo example](example/main.moi) by copying it over a new project's `main.moi` and adding `--features cost,tcp`. Run a TCP echo service on the same device at 127.0.0.1 port 9000. The cost button works independently. There is no public server dependency.
+Try the [local echo example](example/main.moi) by copying it over a new project's `main.moi` and adding `--features cost,tcp`. Run a TCP echo service on the same device at 127.0.0.1 port 9000. The cost and resolve buttons work without a server. There is no public server dependency.
 
 ```scheme
 (import
@@ -27,7 +27,7 @@ Try the [local echo example](example/main.moi) by copying it over a new project'
 
 (defevent update [state event]
   (on :connect []
-    => (moi/with-effects "Waiting" (tcp/perform :hello "127.0.0.1" 9000 read-greeting 5 2)))
+    => (moi/with-effects "Waiting" (tcp/perform :hello "localhost" 9000 read-greeting 5 2 :auto)))
   (on :stop-request []
     => (moi/with-effects "Cancelled" (async/cancel :hello)))
   (on :worker [:hello :done chunk]
@@ -38,12 +38,37 @@ Try the [local echo example](example/main.moi) by copying it over a new project'
   (else => state))
 ```
 
-- **Endpoints.** Supply a numeric IPv4 or IPv6 literal and port 1–65535. This is a plain byte stream without DNS, TLS, peer authentication or message framing. Use HTTPS for sensitive web traffic.
+- **Endpoints.** Use an ASCII hostname, IPv4 address or bare IPv6 address and port 1–65535. For international names supply the ASCII A-label. Leave out URL schemes, brackets and interface suffixes. Numeric addresses bypass DNS. TCP here is a plain byte stream without TLS, peer authentication or message framing. Use HTTPS for sensitive web traffic.
+- **Choosing a family.** Existing numeric calls still work. The last argument defaults to `:auto`. Use `:ipv4` or `:ipv6` to restrict the lookup and connections. One connection budget covers resolution and every attempt. Only the winner reaches your callback.
 - **Lifetime.** `tcp/perform` returns an effect. Only its worker callback owns the client. Return a result to close automatically, including on exceptions. `tcp/close!` closes early and returns true only once. From update, cancel or replace the same key to suppress pending events. Check `cancelled?` in your own loops. Calls to `report` coalesce.
 - **Deadlines.** The optional session and connect limits default to 30 and 10 seconds. Queue time counts toward the session. Each read or whole write gets 10 seconds by default. Supply positive seconds up to 86400. Socket waits check cancellation at intervals of at most 20 ms. User callbacks must cooperate.
 - **Backpressure.** The SDK shares four running workers and 64 outstanding jobs. A full queue rejects additional jobs. Each write accepts at most 16 MiB and waits on its own worker, with no second send queue. A successful count means the local socket accepted those bytes. Only an application reply can confirm what the peer processed.
 - **Reading.** Request 1 byte to 1 MiB. A read returns a nonempty bytevector up to that size or an EOF object. Accumulate and validate a full message before decoding it. Bound the total size in your protocol.
 - **Failure.** A socket error or operation timeout closes the client. Check `tcp/failure?`, then inspect `failure-operation`, `failure-kind`, `failure-code` and `failure-transferred` in the same module. The count covers only the failing write. Avoid blindly retrying a partially sent request. Session expiry delivers a worker timeout event instead.
+
+### Resolve without connecting
+
+Return `(tcp/resolve :addresses "localhost" :auto 3)` as an effect and handle
+`(worker addresses done ("::1" "127.0.0.1"))`. Family and seconds default to
+`:auto` and 10. The result alternates families starting with IPv6, preserving
+OS order within each family, with up to eight distinct addresses per family.
+A standalone lookup waits for all selected families and can use one successful
+family if the other fails. To connect, pass the name directly to `tcp/perform`.
+
+With `:auto`, the worker asks for both families concurrently. A connection can
+start before the second answer arrives. IPv4 waits up to 50 ms for pending
+IPv6. Connection attempts alternate available families at 250 ms intervals.
+A failed attempt allows an earlier retry, at least 10 ms after the previous
+start. Losing sockets close before the callback. This is a bounded
+[Happy Eyeballs](https://www.rfc-editor.org/rfc/rfc8305.html) strategy.
+[Localhost names](https://www.rfc-editor.org/rfc/rfc6761.html#section-6.3)
+stay on the device even if its hosts file lists just one family.
+
+Use `async/cancel` with the same key to stop waiting. An OS lookup may
+outlive the request. Late results are discarded. At most eight native lookups
+can be outstanding across workers. A full resolver reports operation
+`resolve` and kind `busy`. No usable address reports `lookup`. A standalone
+deadline delivers a worker timeout. UDP continues to take numeric addresses.
 
 ## Network cost
 
@@ -94,7 +119,7 @@ Run `moi add moi-network --features multicast` or `moi update moi-network --feat
 
 Use a unique key per receiver. Stop on timeout or cancellation. The lock releases on pause or disposal and reacquires on resume while active. Expect `held`, `released` or `unavailable` native-service events. On desktop the owner passes through unchanged. A network may still filter packets, so keep a manual address option. See the [Android lifecycle probe](tests/multicast/main.moi).
 
-Moving from the separate 0.1.0 package? Remove `moi-multicast` with `moi remove moi-multicast`, enable the feature above, and change the import to `moi-network/multicast`. Keep calls to `multicast/listen`. To turn it off, remove the import and calls and run `moi update moi-network@0.3.0 --no-features`.
+Moving from the separate 0.1.0 package? Remove `moi-multicast` with `moi remove moi-multicast`, enable the feature above, and change the import to `moi-network/multicast`. Keep calls to `multicast/listen`. To turn it off, remove the import and calls and run `moi update moi-network@0.4.0 --no-features`.
 
 ## Release checks
 

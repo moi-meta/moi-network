@@ -1,6 +1,6 @@
 {
   "name": "moi-network",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "native": {
     "abi": 2,
     "sdk": {
@@ -56,12 +56,14 @@
       }
     },
     "tcp": {
-      "description": "Run bounded asynchronous TCP clients on moi workers, with numeric IPv4 or IPv6 addresses, deadlines, cancellation and explicit EOF.",
+      "description": "Resolve hostnames and race IPv6 and IPv4 TCP connections on bounded workers with deadlines, cancellation and explicit EOF.",
       "libraries": [
         "moi-network/tcp"
       ],
       "sources": [
-        "moi_tcp_client.h"
+        "moi_tcp_client.h",
+        "moi_resolver.h",
+        "moi_dial.h"
       ]
     },
     "cost": {

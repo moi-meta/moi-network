@@ -21,13 +21,14 @@
           (loop)))))
   (reverse events))
 
-(define (session count ipv6? callback seconds cancel?)
+(define (session count ipv6? callback seconds cancel? . name)
   (let ([port (peer/start count (if ipv6? 1 0))] [received #f])
     (expect (positive? port))
     (let ([events
             (dynamic-wind void
               (lambda ()
-                (pump (tcp/perform 'session (if ipv6? "::1" "127.0.0.1") port callback seconds)
+                (pump (tcp/perform 'session (if (pair? name) (car name) (if ipv6? "::1" "127.0.0.1"))
+                                  port callback seconds)
                       cancel?))
               (lambda () (set! received (peer/finish))))])
       (when (> count 0) (expect received => count))
@@ -43,6 +44,43 @@
     (cadddr event)))
 
 (define (check-session)
+  (test "Resolve without dialing, choose a family and validate literals"
+    (define (resolve host family)
+      (one (pump (tcp/resolve 'name host family 4) #f) 'done))
+    (expect (resolve "127.0.0.1" 'auto) => '("127.0.0.1"))
+    (expect (resolve "::1" 'ipv6) => '("::1"))
+    (let ([v4 (resolve "localhost" 'ipv4)] [both (resolve "localhost" 'auto)])
+      (expect v4 => '("127.0.0.1"))
+      (expect both => '("::1" "127.0.0.1"))
+      (expect (resolve "demo.LOCALHOST." 'ipv6) => '("::1"))
+      (log-line (format "NETWORK localhost ~s" both)))
+    (for-each
+      (lambda (address family)
+        (let ([failure (one (pump (tcp/resolve 'name address family) #f) 'failed)])
+          (expect (tcp/failure? failure))
+          (expect (tcp/failure-kind failure) => 'lookup)
+          (expect (tcp/failure-operation failure) => 'resolve)))
+      '("::1" "127.0.0.1" ":::" "999.1.1.1")
+      '(ipv4 ipv6 auto auto)))
+
+  (test "Hostname race reaches an IPv4-only listener exactly once"
+    (define calls 0)
+    (define (trial)
+      (let ([start (current-time 'time-monotonic)])
+        (expect (one (session 1 #f
+                       (lambda (client report cancelled?)
+                         (set! calls (+ calls 1))
+                         (tcp/write-all! client #vu8(0))
+                         (tcp/read! client 1))
+                       4 #f "localhost") 'done)
+                => #vu8(65))
+        (let ([dt (time-difference (current-time 'time-monotonic) start)])
+          (+ (* 1000000 (time-second dt)) (div (time-nanosecond dt) 1000)))))
+    (trial)
+    (let ([times (sort < (map (lambda (_) (trial)) (iota 5)))])
+      (expect calls => 6)
+      (log-line (format "NETWORK hostname-us ~s median ~a" times (caddr times)))))
+
   (test "Cost uses an independent worker key"
     (let ([value (one (pump (cost/perform 'cost) #f) 'done)])
       (expect (memq value '(unknown metered unmetered)))
@@ -135,6 +173,10 @@
 
 (run 0
   (lambda (state event)
-    (when (equal? event '(start)) (check-session))
+    (when (equal? event '(start))
+      (guard (e [else
+                  (log-line (call-with-string-output-port (lambda (p) (display-condition e p))))
+                  (raise e)])
+        (check-session)))
     state)
   (lambda (state) (clear #x202629)))

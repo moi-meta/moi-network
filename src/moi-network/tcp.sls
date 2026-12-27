@@ -1,6 +1,6 @@
 (library (moi-network tcp)
-  (export perform read! write-all! close! failure?
-          failure-kind failure-operation failure-code failure-transferred)
+  (export perform resolve read! write-all! close!
+          failure? failure-kind failure-operation failure-code failure-transferred)
   (import (chezscheme) (prefix (moi async) async/))
 
   ;; The runtime owns admission, replacement, cancellation and event delivery.
@@ -87,29 +87,102 @@
                        [(= n -1) (wait! client 'write 1 end sent) (loop sent)]
                        [else (abort! client 'write 'socket (and (< n 0) (- -1 n)) sent)])))))]))
 
+  ;; Keep hostnames separate from URL syntax. Applications can pass an
+  ;; international name as its ASCII A-label. The OS validates IP literals.
+  (define (host-name who host)
+    (define (digit? c) (char<=? #\0 c #\9))
+    (define (letter? c) (or (char<=? #\A c #\Z) (char<=? #\a c #\z)))
+    (define (valid? s)
+      (let ([n (string-length s)])
+        (if (memv #\: (string->list s))
+            (and (<= 2 n 45)
+                 (for-all (lambda (c) (or (digit? c) (char<=? #\A c #\F)
+                                          (char<=? #\a c #\f) (memv c '(#\: #\.))))
+                          (string->list s)))
+            (and (or (<= n 253) (char=? (string-ref s (- n 1)) #\.))
+                 (let loop ([i 0] [width 0])
+                   (if (= i n)
+                       (not (char=? (string-ref s (- n 1)) #\-))
+                       (let ([c (string-ref s i)])
+                         (if (char=? c #\.)
+                             (and (> width 0) (not (char=? (string-ref s (- i 1)) #\-))
+                                  (loop (+ i 1) 0))
+                             (and (< width 63)
+                                  (or (letter? c) (digit? c) (and (> width 0) (char=? c #\-)))
+                                  (loop (+ i 1) (+ width 1)))))))))))
+    (unless (and (string? host) (<= 1 (string-length host) 254) (valid? host))
+      (error who "expected an ASCII hostname or numeric IPv4 or IPv6 address"))
+    (string-copy host))
+  (define (family-code who family)
+    (case family
+      [(auto) 0] [(ipv4) 4] [(ipv6) 6]
+      [else (error who "expected auto, ipv4 or ipv6")]))
+  (define (addresses dial)
+    (let loop ([index 0] [result '()])
+      (let ([address ((foreign-procedure "moi_network_tcp_address" (iptr int) string) dial index)])
+        (if address (loop (+ index 1) (cons address result)) (reverse result)))))
+
+  ;; A single budget covers both OS lookups and all socket attempts. Only a
+  ;; winning socket leaves this scope. No candidate survives into user code.
+  (define (dial host family port ms cancelled?)
+    (define operation (if (zero? port) 'resolve 'connect))
+    (define end (+ (real-time) ms))
+    (define handle ((foreign-procedure "moi_network_tcp_begin" (string int int) iptr) host family port))
+    (define (budget)
+      (when (cancelled?) (abort! #f operation 'cancelled #f 0))
+      (let ([left (- end (real-time))])
+        (when (<= left 0) (abort! #f operation 'timeout #f 0))
+        (min left 20)))
+    (when (zero? handle) (abort! #f 'resolve 'busy #f 0))
+    (dynamic-wind void
+      (lambda ()
+        (let loop ()
+          (let ([status ((foreign-procedure __collect_safe "moi_network_tcp_advance" (iptr int) int)
+                         handle (budget))])
+            (budget)
+            (case status
+              [(0) (loop)]
+              [(1) (if (zero? port) (addresses handle)
+                       ((foreign-procedure "moi_network_tcp_take" (iptr) iptr) handle))]
+              [(4) (abort! #f 'resolve 'busy #f 0)]
+              [else
+               (let ([code ((foreign-procedure "moi_network_tcp_dial_error" (iptr) int) handle)])
+                 (if (= status 2)
+                     (abort! #f 'resolve 'lookup (and (not (zero? code)) code) 0)
+                     (abort! #f 'connect 'socket code 0)))]))))
+      (lambda () ((foreign-procedure "moi_network_tcp_dispose" (iptr) void) handle))))
+
+  (define resolve
+    (case-lambda
+      [(key host) (resolve key host 'auto)]
+      [(key host family) (resolve key host family 10)]
+      [(key host family seconds)
+       (let ([name (host-name 'resolve host)] [mode (family-code 'resolve family)]
+             [ms (duration 'resolve seconds)])
+         (async/perform key
+           (lambda (report cancelled?) (dial name mode 0 ms cancelled?))
+           seconds))]))
+
   (define perform
     (case-lambda
-      [(key address port work) (perform key address port work 30)]
-      [(key address port work seconds) (perform key address port work seconds 10)]
-      [(key address port work seconds connect-seconds)
-       (unless (and (string? address) (<= 2 (string-length address) 45)
-                    (for-all (lambda (c) (or (char<=? #\0 c #\9) (char<=? #\A c #\F)
-                                             (char<=? #\a c #\f) (memv c '(#\: #\.))))
-                             (string->list address))
-                    (fixnum? port) (<= 1 port 65535) (procedure? work))
-         (error 'perform "expected a numeric IPv4 or IPv6 address, port 1..65535 and callback"))
+      [(key host port work) (perform key host port work 30)]
+      [(key host port work seconds) (perform key host port work seconds 10)]
+      [(key host port work seconds connect-seconds)
+       (perform key host port work seconds connect-seconds 'auto)]
+      [(key host port work seconds connect-seconds family)
+       (unless (and (fixnum? port) (<= 1 port 65535) (procedure? work))
+         (error 'perform "expected a port from 1 to 65535 and a callback"))
        (duration 'perform seconds)
-       (let ([host (string-copy address)] [connect-ms (duration 'perform connect-seconds)])
+       (let ([name (host-name 'perform host)] [mode (family-code 'perform family)]
+             [connect-ms (duration 'perform connect-seconds)])
          (async/perform key
            (lambda (report cancelled?)
-             (let* ([end (+ (real-time) connect-ms)]
-                    [fd ((foreign-procedure "moi_network_tcp_connect" (string int) iptr) host port)])
-               (when (< fd 0) (abort! #f 'connect 'socket (- fd) 0))
-               (let ([session (make-client fd (get-thread-id) cancelled?)])
-                 (dynamic-wind
-                   (lambda () (unless (client-fd session) (error 'tcp "connection has ended")))
-                   (lambda ()
-                     (wait! session 'connect 2 end 0)
-                     (work session report cancelled?))
-                   (lambda () (close! session))))))
+             (let* ([fd (dial name mode port connect-ms cancelled?)]
+                    [session (make-client fd (get-thread-id) cancelled?)])
+               (dynamic-wind
+                 (lambda () (unless (client-fd session) (error 'tcp "connection has ended")))
+                 (lambda ()
+                   (when (cancelled?) (abort! session 'connect 'cancelled #f 0))
+                   (work session report cancelled?))
+                 (lambda () (close! session)))))
            seconds))])))

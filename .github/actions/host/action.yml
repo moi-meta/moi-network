@@ -1,0 +1,13 @@
+name: Test connection racing
+description: Drive the TCP scheduler with deterministic address and socket outcomes
+runs:
+  using: composite
+  steps:
+    - name: Verify the Happy Eyeballs state machine
+      shell: bash
+      working-directory: package
+      run: |
+        cc -std=c11 -O2 -Wall -Wextra -Werror tests/race.c -o "$RUNNER_TEMP/race"
+        "$RUNNER_TEMP/race"
+        cc -std=c11 -O2 -Wall -Wextra -Werror -pthread tests/resolver.c -o "$RUNNER_TEMP/resolver"
+        "$RUNNER_TEMP/resolver"

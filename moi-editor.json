@@ -310,17 +310,17 @@
     },
     "moi-network/tcp": {
       "perform": {
-        "summary": "Open a plain TCP stream on a bounded moi worker. The callback owns it until return, error or cancellation. Use async/cancel with the same key. No TLS or peer authentication.",
+        "summary": "Open a plain TCP stream on a bounded moi worker. Hostnames race IPv6 and IPv4. Numeric addresses bypass DNS. Use async/cancel with the same key. No TLS or peer authentication.",
         "returns": "An effect delivering (worker key done value), failed with a condition, timeout or coalesced progress. Cancellation drops pending delivery.",
-        "example": "(@ :request \"127.0.0.1\" 9000 (fn [client report cancelled?] (tcp/read! client 256)) 5 2)",
+        "example": "(@ :request \"localhost\" 9000 (fn [client report cancelled?] (tcp/read! client 256)) 5 2 :auto)",
         "parameters": {
           "key": {
             "type": "key",
             "description": "Worker identity. Reuse replaces pending work and suppresses stale results."
           },
-          "address": {
+          "host": {
             "type": "string",
-            "description": "Numeric IPv4 or IPv6 literal without brackets, port or zone suffix. No DNS."
+            "description": "ASCII hostname, numeric IPv4 or bare IPv6 literal. Use ASCII A-labels for international names. No URL, port, brackets or zone suffix."
           },
           "port": {
             "type": "integer",
@@ -336,7 +336,11 @@
           },
           "connect-seconds": {
             "type": "number",
-            "description": "Connection deadline after admission, in seconds. Defaults to 10, within the session deadline."
+            "description": "Shared deadline for resolution and all connection attempts after admission. Defaults to 10 seconds within the session deadline."
+          },
+          "family": {
+            "type": "symbol",
+            "description": "Choose :auto (default), :ipv4 or :ipv6. Automatic mode tries both families and prefers IPv6 when answers arrive together."
           }
         },
         "platforms": "Enable with --features tcp. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
@@ -411,8 +415,8 @@
         "since": "0.3.0"
       },
       "failure-kind": {
-        "summary": "Distinguish a socket failure, local deadline, closed stream or observed cancellation. A whole-session timeout uses the worker timeout event.",
-        "returns": "The symbol socket, timeout, closed or cancelled.",
+        "summary": "Distinguish a failed lookup, busy resolver, socket error, local deadline, closed stream or observed cancellation. A session timeout uses the worker timeout event.",
+        "returns": "The symbol lookup, busy, socket, timeout, closed or cancelled.",
         "example": "(@ failure)",
         "parameters": {
           "failure": {
@@ -425,7 +429,7 @@
       },
       "failure-operation": {
         "summary": "Identify the TCP operation that failed.",
-        "returns": "The symbol connect, read or write.",
+        "returns": "The symbol resolve, connect, read or write.",
         "example": "(@ failure)",
         "parameters": {
           "failure": {
@@ -461,6 +465,31 @@
         },
         "platforms": "Enable with --features tcp. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
         "since": "0.3.0"
+      },
+      "resolve": {
+        "summary": "Resolve a hostname on a worker without opening a socket. Returns up to eight distinct addresses per family. Numeric literals bypass DNS. Cancel by key with async/cancel.",
+        "returns": "An effect delivering (worker key done addresses) with a nonempty list of numeric strings, failed with a condition or timeout. Automatic results alternate IPv6 and IPv4.",
+        "example": "(@ :addresses \"localhost\" :auto 3)",
+        "parameters": {
+          "key": {
+            "type": "key",
+            "description": "Worker identity. Reuse replaces pending work and suppresses stale results."
+          },
+          "host": {
+            "type": "string",
+            "description": "ASCII hostname, numeric IPv4 or bare IPv6 literal. Use ASCII A-labels for international names. No URL, port, brackets or zone suffix."
+          },
+          "family": {
+            "type": "symbol",
+            "description": "Choose :auto (default), :ipv4 or :ipv6. Automatic mode tries both families and prefers IPv6 when answers arrive together."
+          },
+          "seconds": {
+            "type": "number",
+            "description": "Positive timeout in seconds including queue time, at most 86400. Defaults to 10."
+          }
+        },
+        "platforms": "Enable with --features tcp. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.4.0"
       }
     },
     "moi-network/cost": {

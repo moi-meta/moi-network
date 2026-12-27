@@ -23,19 +23,23 @@
           (loop (+ offset (bytevector-length part))))))))
 
 (defevent update [status event]
+  ;; Reusing one worker key replaces any earlier request from this screen.
   (on :check []
-    => (moi/with-effects "Checking…" (async/cancel :echo) (cost/perform :network-cost)))
-  (on :worker [:network-cost :done value]
-    => (format "Connection cost  ~a" value))
+    => (moi/with-effects "Checking…" (cost/perform :network)))
+  (on :resolve []
+    => (moi/with-effects "Resolving…" (tcp/resolve :network "localhost" :auto 3)))
   (on :echo []
-    => (moi/with-effects "Connecting…" (async/cancel :network-cost)
-         (tcp/perform :echo "127.0.0.1" 9000 check-echo 5 2)))
+    => (moi/with-effects "Connecting…" (tcp/perform :network "localhost" 9000 check-echo 5 2 :auto)))
   (on :cancel []
-    => (moi/with-effects "Cancelled" (async/cancel :echo) (async/cancel :network-cost)))
-  (on :worker [:echo :progress message] => message)
-  (on :worker [:echo :done message] => message)
-  (on :worker [:echo :timeout _] => "Session timed out")
-  (on :worker [key :failed reason]
+    => (moi/with-effects "Cancelled" (async/cancel :network)))
+  (on :worker [:network :progress message] => message)
+  (on :worker [:network :done value]
+    => (cond
+         (when (list? value) => (format "Addresses  ~a" value))
+         (when (symbol? value) => (format "Connection cost  ~a" value))
+         (else => value)))
+  (on :worker [:network :timeout _] => "Request timed out")
+  (on :worker [:network :failed reason]
     => (if (tcp/failure? reason)
          (format "~a failed (~a)" (tcp/failure-operation reason) (tcp/failure-kind reason))
          "Check failed"))
@@ -48,6 +52,7 @@
       (ui/text "Network check" (font-size :title))
       (ui/text status)
       (ui/button "Check cost" (on-click '(check)))
+      (ui/button "Resolve localhost" (on-click '(resolve)))
       (ui/button "Test local echo" (on-click '(echo)))
       (ui/button "Cancel" (on-click '(cancel)))
       (ui/spacer))

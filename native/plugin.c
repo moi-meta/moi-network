@@ -165,7 +165,9 @@ static void start(SDL_Window *window) {
     BIND(open_udp); BIND(close_udp); BIND(local_port); BIND(configure);
     BIND(send_udp); BIND(receive_udp); BIND(interfaces);
 #if __has_include("moi_tcp_client.h")
-    BIND(tcp_connect); BIND(tcp_wait); BIND(tcp_read); BIND(tcp_write); BIND(tcp_close);
+    BIND(tcp_begin); BIND(tcp_advance); BIND(tcp_address); BIND(tcp_dial_error);
+    BIND(tcp_take); BIND(tcp_dispose);
+    BIND(tcp_wait); BIND(tcp_read); BIND(tcp_write); BIND(tcp_close);
 #endif
 #if __has_include("moi_connection_cost.h")
     BIND(query_cost);

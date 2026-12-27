@@ -3,8 +3,8 @@
 #include <poll.h>
 #endif
 
-// No Scheme pointer survives a call. Only tcp_wait can sleep and Chez
-// releases its collector lock during that call.
+// No Scheme pointer survives a call. Both bounded wait paths release the
+// Chez collector lock. Reads and writes use nonblocking sockets.
 static bool tcp_retry(int error) {
 #ifdef _WIN32
     return error == WSAEWOULDBLOCK || error == WSAEINTR;
@@ -104,3 +104,23 @@ static int tcp_write(intptr_t handle, const unsigned char *data, int offset, int
 static void tcp_close(intptr_t handle) {
     release_socket((Handle)handle);
 }
+
+#include "moi_resolver.h"
+static void dial_wait(const intptr_t *handles, int count, int ms) {
+#ifdef _WIN32
+    fd_set writes;
+    FD_ZERO(&writes);
+    for (int i = 0; i < count; ++i) FD_SET((Handle)handles[i], &writes);
+    fd_set errors = writes;
+    struct timeval tv = {0, ms * 1000};
+    select(0, NULL, &writes, &errors, &tv);
+#else
+    struct pollfd fds[2 * PER_FAMILY];
+    for (int i = 0; i < count; ++i) {
+        fds[i].fd = (int)handles[i];
+        fds[i].events = POLLOUT;
+    }
+    poll(fds, count, ms);
+#endif
+}
+#include "moi_dial.h"
