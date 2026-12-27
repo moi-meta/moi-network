@@ -1,4 +1,5 @@
-// IPv4 only. All calls belong to the moi application thread.
+// UDP and interface enumeration are app-thread operations. Each TCP socket
+// belongs to exactly one worker and never uses the UDP slot table.
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <winsock2.h>
@@ -145,6 +146,13 @@ static int interfaces(unsigned char *out) {
 #endif
     return count;
 }
+#if __has_include("moi_tcp_client.h")
+#include "moi_tcp_client.h"
+#endif
+#if __has_include("moi_connection_cost.h")
+#include "moi_connection_cost.h"
+#endif
+
 static void start(SDL_Window *window) {
     (void)window;
 #ifdef _WIN32
@@ -156,6 +164,12 @@ static void start(SDL_Window *window) {
 #define BIND(name) moi_plugin_bind("moi_network_" #name, (void *)name)
     BIND(open_udp); BIND(close_udp); BIND(local_port); BIND(configure);
     BIND(send_udp); BIND(receive_udp); BIND(interfaces);
+#if __has_include("moi_tcp_client.h")
+    BIND(tcp_connect); BIND(tcp_wait); BIND(tcp_read); BIND(tcp_write); BIND(tcp_close);
+#endif
+#if __has_include("moi_connection_cost.h")
+    BIND(query_cost);
+#endif
 #undef BIND
 }
 static void shutdown_udp(void) {

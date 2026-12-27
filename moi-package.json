@@ -1,6 +1,6 @@
 {
   "name": "moi-network",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "native": {
     "abi": 2,
     "sdk": {
@@ -52,6 +52,39 @@
           "views": {
             "moi-network-multicast": "org.moi.network.MulticastLease"
           }
+        }
+      }
+    },
+    "tcp": {
+      "description": "Run bounded asynchronous TCP clients on moi workers, with numeric IPv4 or IPv6 addresses, deadlines, cancellation and explicit EOF.",
+      "libraries": [
+        "moi-network/tcp"
+      ],
+      "sources": [
+        "moi_tcp_client.h"
+      ]
+    },
+    "cost": {
+      "description": "Query metered, unmetered or unknown network cost on a worker. Adds ACCESS_NETWORK_STATE on Android.",
+      "libraries": [
+        "moi-network/cost"
+      ],
+      "sources": [
+        "moi_connection_cost.h"
+      ],
+      "native": {
+        "targets": {
+          "windows-x64": {
+            "systemLibraries": [
+              "ole32",
+              "uuid"
+            ]
+          }
+        },
+        "android": {
+          "permissions": [
+            "android.permission.ACCESS_NETWORK_STATE"
+          ]
         }
       }
     }

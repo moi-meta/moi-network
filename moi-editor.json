@@ -307,6 +307,176 @@
         "platforms": "Android ARM64 and x86-64. Returns the owner unchanged on desktop.",
         "since": "0.2.0"
       }
+    },
+    "moi-network/tcp": {
+      "perform": {
+        "summary": "Open a plain TCP stream on a bounded moi worker. The callback owns it until return, error or cancellation. Use async/cancel with the same key. No TLS or peer authentication.",
+        "returns": "An effect delivering (worker key done value), failed with a condition, timeout or coalesced progress. Cancellation drops pending delivery.",
+        "example": "(@ :request \"127.0.0.1\" 9000 (fn [client report cancelled?] (tcp/read! client 256)) 5 2)",
+        "parameters": {
+          "key": {
+            "type": "key",
+            "description": "Worker identity. Reuse replaces pending work and suppresses stale results."
+          },
+          "address": {
+            "type": "string",
+            "description": "Numeric IPv4 or IPv6 literal without brackets, port or zone suffix. No DNS."
+          },
+          "port": {
+            "type": "integer",
+            "description": "Remote port from 1 through 65535."
+          },
+          "work": {
+            "type": "procedure",
+            "description": "Receives client, report and cancelled? on a worker. Return the final value. Progress reports coalesce."
+          },
+          "seconds": {
+            "type": "number",
+            "description": "Positive seconds, up to 86400. Defaults to 10 for one read or complete write, 30 for a session including queue time."
+          },
+          "connect-seconds": {
+            "type": "number",
+            "description": "Connection deadline after admission, in seconds. Defaults to 10, within the session deadline."
+          }
+        },
+        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.3.0"
+      },
+      "read!": {
+        "summary": "Read one nonempty chunk up to the limit. The result can be shorter than requested. A deadline or socket error closes the stream.",
+        "returns": "A bytevector, or the EOF object after the peer stops sending. Check with eof-object?.",
+        "example": "(@ client 4096 2)",
+        "parameters": {
+          "client": {
+            "type": "client",
+            "description": "Open connection owned by the current TCP callback worker."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum byte count for this read, 1 through 1048576."
+          },
+          "seconds": {
+            "type": "number",
+            "description": "Positive seconds, up to 86400. Defaults to 10 for one read or complete write, 30 for a session including queue time."
+          }
+        },
+        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.3.0"
+      },
+      "write-all!": {
+        "summary": "Send the complete bytevector under one deadline, retrying partial writes. A failed operation closes the stream. Check failure-transferred before deciding how to recover.",
+        "returns": "Number of bytes accepted locally. Peer receipt and processing require an application acknowledgement.",
+        "example": "(@ client (string->utf8 \"hello\") 2)",
+        "parameters": {
+          "client": {
+            "type": "client",
+            "description": "Open connection owned by the current TCP callback worker."
+          },
+          "bytes": {
+            "type": "bytevector",
+            "description": "Zero through 16 MiB. Keep the bytes unchanged until the call returns."
+          },
+          "seconds": {
+            "type": "number",
+            "description": "Positive seconds, up to 86400. Defaults to 10 for one read or complete write, 30 for a session including queue time."
+          }
+        },
+        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.3.0"
+      },
+      "close!": {
+        "summary": "Close early inside the callback. Cleanup also runs automatically on callback exit. From the UI, cancel the worker by key.",
+        "returns": "True on first close and false on repeated close.",
+        "example": "(@ client)",
+        "parameters": {
+          "client": {
+            "type": "client",
+            "description": "Open connection owned by the current TCP callback worker."
+          }
+        },
+        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.3.0"
+      },
+      "failure?": {
+        "summary": "Recognize a TCP condition in a failed worker result. Incorrect arguments and callback errors are ordinary Scheme conditions.",
+        "returns": "A boolean.",
+        "example": "(@ value)",
+        "parameters": {
+          "value": {
+            "type": "any",
+            "description": "A worker failure or other value."
+          }
+        },
+        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.3.0"
+      },
+      "failure-kind": {
+        "summary": "Distinguish a socket failure, local deadline, closed stream or observed cancellation. A whole-session timeout uses the worker timeout event.",
+        "returns": "The symbol socket, timeout, closed or cancelled.",
+        "example": "(@ failure)",
+        "parameters": {
+          "failure": {
+            "type": "condition",
+            "description": "A TCP failure recognized by failure?."
+          }
+        },
+        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.3.0"
+      },
+      "failure-operation": {
+        "summary": "Identify the TCP operation that failed.",
+        "returns": "The symbol connect, read or write.",
+        "example": "(@ failure)",
+        "parameters": {
+          "failure": {
+            "type": "condition",
+            "description": "A TCP failure recognized by failure?."
+          }
+        },
+        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.3.0"
+      },
+      "failure-code": {
+        "summary": "Inspect the underlying platform error for diagnostics. Codes vary across operating systems.",
+        "returns": "A numeric error code or false when no code is available.",
+        "example": "(@ failure)",
+        "parameters": {
+          "failure": {
+            "type": "condition",
+            "description": "A TCP failure recognized by failure?."
+          }
+        },
+        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.3.0"
+      },
+      "failure-transferred": {
+        "summary": "Inspect local progress before a failed write. A peer might have received any part of the prefix.",
+        "returns": "The count of bytes accepted in this write, zero for other operations.",
+        "example": "(@ failure)",
+        "parameters": {
+          "failure": {
+            "type": "condition",
+            "description": "A TCP failure recognized by failure?."
+          }
+        },
+        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "since": "0.3.0"
+      }
+    },
+    "moi-network/cost": {
+      "perform": {
+        "summary": "Query the default connection’s cost once on a worker. Android adds ACCESS_NETWORK_STATE. A missing signal stays unknown. This is not a reachability check.",
+        "returns": "An effect delivering (worker key done metered), unmetered or unknown as its final value.",
+        "example": "(@ :network-cost)",
+        "parameters": {
+          "key": {
+            "type": "key",
+            "description": "Worker identity. Reuse replaces pending work and suppresses stale results."
+          }
+        },
+        "platforms": "Android ConnectivityManager, Windows Network List Manager and Linux NetworkManager. macOS reports unknown.",
+        "since": "0.3.0"
+      }
     }
   }
 }

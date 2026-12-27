@@ -23,5 +23,5 @@ jobs:
   desktop:
     uses: moi-meta/moi/.github/workflows/package-desktop.yml@bba55389b8042fcd04b20d21bb72e73b39adb944
     with:
-      sdk: 8ff4244fbe118d737659736e76f9a5801653aae0
+      sdk: 0bf86a084376fb7ff81d5c2fc9545d8e18e8b818
       runners: ${{ github.event_name == 'push' && '["ubuntu-24.04"]' || inputs.runner == 'all' && '["ubuntu-24.04","macos-15","macos-15-intel"]' || format('["{0}"]', inputs.runner) }}

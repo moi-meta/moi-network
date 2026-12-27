@@ -1,6 +1,62 @@
 # moi-network
 
-Nonblocking IPv4 datagrams, active interfaces and optional discovery for moi 2.4.0 and newer 2.x applications. Windows x64, Linux x64, macOS arm64 and x64, Android arm64 and x86-64. Install with `moi add moi-network@0.2.0`.
+UDP, LAN discovery and optional TCP clients, network cost and Android multicast for moi 2.4.0 through 2.x. Supports Windows x64, Linux x64, macOS arm64 and x64, Android arm64 and x86-64.
+
+| What you need | Install |
+| --- | --- |
+| UDP, interfaces and discovery | `moi add moi-network@0.3.0` |
+| Stream client | `moi add moi-network@0.3.0 --features tcp` |
+| Network cost and stream client | `moi add moi-network@0.3.0 --features cost,tcp` |
+| All features | `moi add moi-network@0.3.0 --features cost,multicast,tcp` |
+
+For an existing project use `moi update` with the full selection. Features are independent. Omit unused imports. Both editors and `moi api` use the project's selection. Browse the [versioned API reference](https://moi-meta.github.io/moi-registry/?package=moi-network%400.3.0).
+
+## TCP clients
+
+Try the [local echo example](example/main.moi) by copying it over a new project's `main.moi` and adding `--features cost,tcp`. Run a TCP echo service on the same device at 127.0.0.1 port 9000. The cost button works independently. There is no public server dependency.
+
+```scheme
+(import
+  moi
+  moi/async
+  moi-network/tcp)
+
+(defn read-greeting [client report cancelled?]
+  (tcp/write-all! client (string->utf8 "hello\n") 2)
+  (tcp/read! client 256 2))
+
+(defevent update [state event]
+  (on :connect []
+    => (moi/with-effects "Waiting" (tcp/perform :hello "127.0.0.1" 9000 read-greeting 5 2)))
+  (on :stop-request []
+    => (moi/with-effects "Cancelled" (async/cancel :hello)))
+  (on :worker [:hello :done chunk]
+    => (if (eof-object? chunk) "Peer closed" (format "Read ~a bytes" (bytevector-length chunk))))
+  (on :worker [:hello :timeout _] => "Session timed out")
+  (on :worker [:hello :failed reason]
+    => (if (tcp/failure? reason) (symbol->string (tcp/failure-kind reason)) "Callback failed"))
+  (else => state))
+```
+
+- **Endpoints.** Supply a numeric IPv4 or IPv6 literal and port 1–65535. This is a plain byte stream without DNS, TLS, peer authentication or message framing. Use HTTPS for sensitive web traffic.
+- **Lifetime.** `tcp/perform` returns an effect. Only its worker callback owns the client. Return a result to close automatically, including on exceptions. `tcp/close!` closes early and returns true only once. From update, cancel or replace the same key to suppress pending events. Check `cancelled?` in your own loops. Calls to `report` coalesce.
+- **Deadlines.** The optional session and connect limits default to 30 and 10 seconds. Queue time counts toward the session. Each read or whole write gets 10 seconds by default. Supply positive seconds up to 86400. Socket waits check cancellation at intervals of at most 20 ms. User callbacks must cooperate.
+- **Backpressure.** The SDK shares four running workers and 64 outstanding jobs. A full queue rejects additional jobs. Each write accepts at most 16 MiB and waits on its own worker, with no second send queue. A successful count means the local socket accepted those bytes. Only an application reply can confirm what the peer processed.
+- **Reading.** Request 1 byte to 1 MiB. A read returns a nonempty bytevector up to that size or an EOF object. Accumulate and validate a full message before decoding it. Bound the total size in your protocol.
+- **Failure.** A socket error or operation timeout closes the client. Check `tcp/failure?`, then inspect `failure-operation`, `failure-kind`, `failure-code` and `failure-transferred` in the same module. The count covers only the failing write. Avoid blindly retrying a partially sent request. Session expiry delivers a worker timeout event instead.
+
+## Network cost
+
+Import `moi-network/cost` and return `(cost/perform :network-cost)` as an effect. Handle `(worker network-cost done value)` where the value is `metered`, `unmetered` or `unknown`. Query again before a large transfer. This snapshot cannot establish reachability or predict a bill.
+
+| Platform | Signal |
+| --- | --- |
+| Android | [Active network metering](https://developer.android.com/reference/android/net/ConnectivityManager). Only this feature adds ACCESS_NETWORK_STATE. |
+| Windows | [Network List Manager cost flags](https://learn.microsoft.com/en-us/windows/win32/api/netlistmgr/ne-netlistmgr-nlm_connection_cost). |
+| Linux | [NetworkManager Metered](https://www.networkmanager.dev/docs/api/latest/nm-dbus-types.html) on the system bus. Guesses or missing services yield `unknown`. |
+| macOS | Returns `unknown`. We do not infer billing from [path expense](https://developer.apple.com/documentation/network/nwpath/isexpensive). |
+
+## UDP and discovery
 
 ```scheme
 (import
@@ -17,7 +73,7 @@ Nonblocking IPv4 datagrams, active interfaces and optional discovery for moi 2.4
   (udp/close! socket))
 ```
 
-All operations run on the app thread. Up to 32 live sockets. Send a bytevector with `send!` and an explicit numeric address and port. Receive a fresh vector of source address, source port and bytes. A poll with no datagram returns #f. Operating system errors return `#(socket-error operation code)`. Invalid arguments raise. Use `broadcast!` for directed broadcasts, `join!` and `leave!` for multicast, and `interfaces/addresses` to offer manual connection by address and network mask.
+UDP and discovery operations run on the app thread. Up to 32 live sockets. Send a bytevector with `send!` and an explicit numeric address and port. Receive a fresh vector of source address, source port and bytes. A poll with no datagram returns #f. Operating system errors return `#(socket-error operation code)`. Invalid arguments raise. Use `broadcast!` for directed broadcasts, `join!` and `leave!` for multicast, and `interfaces/addresses` to offer manual connection by address and network mask.
 
 `(discovery/advertise! "chat" 41000 41001 now 15)` listens on 41000 and offers 41001. `(discovery/search! "chat" "255.255.255.255" 41000 now 4)` creates an independent query. Call `(discovery/poll! session now)` with monotonic seconds to answer or receive. A search returns an address and port vector for each matching reply. Stop after selection with `discovery/cancel!`. Cancel on pause, unmount or timeout and recreate on resume. Replies may repeat. Validate the peer separately. Discovery is unauthenticated and carries no application secrets.
 
@@ -38,4 +94,8 @@ Run `moi add moi-network --features multicast` or `moi update moi-network --feat
 
 Use a unique key per receiver. Stop on timeout or cancellation. The lock releases on pause or disposal and reacquires on resume while active. Expect `held`, `released` or `unavailable` native-service events. On desktop the owner passes through unchanged. A network may still filter packets, so keep a manual address option. See the [Android lifecycle probe](tests/multicast/main.moi).
 
-Moving from the separate 0.1.0 package? Remove `moi-multicast` with `moi remove moi-multicast`, enable the feature above, and change the import to `moi-network/multicast`. Keep calls to `multicast/listen`. To turn it off, remove the import and calls and run `moi update moi-network@0.2.0 --no-features`.
+Moving from the separate 0.1.0 package? Remove `moi-multicast` with `moi remove moi-multicast`, enable the feature above, and change the import to `moi-network/multicast`. Keep calls to `multicast/listen`. To turn it off, remove the import and calls and run `moi update moi-network@0.3.0 --no-features`.
+
+## Release checks
+
+From the moi SDK checkout run `moi test --suite network-client --source ../moi-network` for the desktop host, or add `--target x86_64 --serial SERIAL` for a test emulator. The private peer binds only to loopback. It verifies the byte sequence before acknowledging, stalls to force a partial write and tests EOF, cancellation, timeouts, ownership and refusal. The benchmark includes scheduling, connect, transfer, acknowledgement, EOF and cleanup. It logs five 1 MiB samples after one warmup. The `network-features` suite checks Android packaging with all features, each one alone and none. Neither fixture ships in the library.

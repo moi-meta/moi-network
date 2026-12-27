@@ -1,0 +1,15 @@
+name: Check TCP clients and cost
+description: Exercise the packaged client against a loopback peer in a release build.
+runs:
+  using: composite
+  steps:
+    - name: Run stream, cost and transfer checks
+      shell: bash
+      working-directory: sdk
+      run: |
+        set -- ./moi test --suite network-client --source ../package
+        if [ "$RUNNER_OS" = Linux ]; then
+          dbus-run-session -- xvfb-run -a "$@"
+        else
+          "$@"
+        fi

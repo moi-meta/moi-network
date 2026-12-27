@@ -1,0 +1,5 @@
+(library (test-peer)
+  (export start finish)
+  (import (chezscheme))
+  (define start (foreign-procedure "test_peer_start" (int int) int))
+  (define finish (foreign-procedure __collect_safe "test_peer_finish" () int)))
