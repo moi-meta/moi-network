@@ -339,7 +339,7 @@
             "description": "Connection deadline after admission, in seconds. Defaults to 10, within the session deadline."
           }
         },
-        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "platforms": "Enable with --features tcp. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
         "since": "0.3.0"
       },
       "read!": {
@@ -360,7 +360,7 @@
             "description": "Positive seconds, up to 86400. Defaults to 10 for one read or complete write, 30 for a session including queue time."
           }
         },
-        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "platforms": "Enable with --features tcp. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
         "since": "0.3.0"
       },
       "write-all!": {
@@ -381,7 +381,7 @@
             "description": "Positive seconds, up to 86400. Defaults to 10 for one read or complete write, 30 for a session including queue time."
           }
         },
-        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "platforms": "Enable with --features tcp. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
         "since": "0.3.0"
       },
       "close!": {
@@ -394,7 +394,7 @@
             "description": "Open connection owned by the current TCP callback worker."
           }
         },
-        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "platforms": "Enable with --features tcp. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
         "since": "0.3.0"
       },
       "failure?": {
@@ -407,7 +407,7 @@
             "description": "A worker failure or other value."
           }
         },
-        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "platforms": "Enable with --features tcp. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
         "since": "0.3.0"
       },
       "failure-kind": {
@@ -420,7 +420,7 @@
             "description": "A TCP failure recognized by failure?."
           }
         },
-        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "platforms": "Enable with --features tcp. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
         "since": "0.3.0"
       },
       "failure-operation": {
@@ -433,7 +433,7 @@
             "description": "A TCP failure recognized by failure?."
           }
         },
-        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "platforms": "Enable with --features tcp. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
         "since": "0.3.0"
       },
       "failure-code": {
@@ -446,7 +446,7 @@
             "description": "A TCP failure recognized by failure?."
           }
         },
-        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "platforms": "Enable with --features tcp. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
         "since": "0.3.0"
       },
       "failure-transferred": {
@@ -459,7 +459,7 @@
             "description": "A TCP failure recognized by failure?."
           }
         },
-        "platforms": "Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
+        "platforms": "Enable with --features tcp. Windows x64, Linux x64, macOS Apple silicon and Intel, and Android ARM64 and x86-64.",
         "since": "0.3.0"
       }
     },
@@ -474,7 +474,7 @@
             "description": "Worker identity. Reuse replaces pending work and suppresses stale results."
           }
         },
-        "platforms": "Android ConnectivityManager, Windows Network List Manager and Linux NetworkManager. macOS reports unknown.",
+        "platforms": "Enable with --features cost. Android ConnectivityManager, Windows Network List Manager and Linux NetworkManager. macOS reports unknown.",
         "since": "0.3.0"
       }
     }
